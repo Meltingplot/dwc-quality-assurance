@@ -27,9 +27,9 @@
 			<tbody>
 				<tr v-for="job in jobs" :key="job.id" class="qa-row" :class="{ 'qa-row--selected': job.id === selected }"
 					@click="$emit('select', job.id)">
-					<td>
+					<td class="qa-file">
 						<div class="text-body-2">{{ fileName(job.file) }}</div>
-						<div class="text-caption text-medium-emphasis">
+						<div class="text-caption text-medium-emphasis text-no-wrap">
 							{{ job.id }}
 							<v-chip v-if="job.partial" size="x-small" variant="outlined" class="ml-1">
 								{{ $t("plugins.QualityAssurance.jobs.partial") }}
@@ -38,15 +38,15 @@
 					</td>
 					<td class="text-no-wrap">{{ formatDateTime(job.startedAt) }}</td>
 					<td class="text-no-wrap">{{ formatDuration(job.printTimeS) }}</td>
-					<td>
+					<td class="text-no-wrap">
 						<v-chip size="small" :color="resultColor(job.result)" variant="tonal">
 							{{ $t(`plugins.QualityAssurance.results.${job.qaResult}`) }}
 						</v-chip>
 					</td>
-					<td>{{ job.material || "—" }}</td>
-					<td class="text-right">{{ ratio(job) }}</td>
-					<td class="text-right">{{ heaterLoad(job) }}</td>
-					<td class="text-right">
+					<td class="text-no-wrap">{{ job.material || "—" }}</td>
+					<td class="text-right text-no-wrap">{{ ratio(job) }}</td>
+					<td class="text-right text-no-wrap">{{ heaterLoad(job) }}</td>
+					<td class="text-right text-no-wrap">
 						<v-chip v-if="countedEvents(job.events)" size="small" variant="tonal" :color="eventsColor(job)" :title="eventsTitle(job)">
 							{{ countedEvents(job.events) }}
 						</v-chip>
@@ -169,6 +169,12 @@ export default defineComponent({
 <style scoped>
 .qa-filter {
 	max-width: 220px;
+}
+/* The file column takes what the others leave and wraps a name without spaces anywhere: such a name pushed
+   the other columns off the page and squeezed "98.5 %" onto two lines. The other columns never wrap. */
+.qa-file {
+	min-width: 12rem;
+	overflow-wrap: anywhere;
 }
 .qa-row {
 	cursor: pointer;

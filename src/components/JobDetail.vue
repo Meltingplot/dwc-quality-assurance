@@ -4,7 +4,7 @@
 		<v-progress-linear v-if="loading" indeterminate color="primary" class="mb-2" />
 		<template v-if="job">
 			<div class="d-flex flex-wrap align-center ga-2 mb-3">
-				<div>
+				<div class="qa-title">
 					<div class="text-h6">{{ fileName(job.file) }}</div>
 					<div class="text-caption text-medium-emphasis">
 						{{ job.id }} · {{ formatDateTime(job.startedAt) }}<template v-if="job.endedAt"> – {{ formatDateTime(job.endedAt) }}</template>
@@ -199,3 +199,11 @@ export default defineComponent({
 	}
 });
 </script>
+
+<style scoped>
+/* A file name without spaces wraps instead of widening the page */
+.qa-title {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+</style>
