@@ -3,6 +3,9 @@
 import importlib.util
 import json
 import os
+import subprocess
+import sys
+import textwrap
 import threading
 
 import pytest
@@ -202,3 +205,38 @@ def test_connect_with_retry(daemon, monkeypatch):
 
 def test_base_model_is_json_serialisable():
     json.dumps(BASE_MODEL)
+
+
+# A fresh interpreter: SQLite reads SQLITE_TMPDIR once, when Python imports sqlite3, which this test process
+# did long ago. The script loads the daemon before it touches sqlite3 itself.
+SPILL_SCRIPT = textwrap.dedent("""
+    import importlib.util, os, sys
+    spec = importlib.util.spec_from_file_location("qa_daemon_under_test", sys.argv[1])
+    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    import sqlite3
+    con = sqlite3.connect(os.path.join(sys.argv[2], "spill.db"))
+    con.execute("CREATE TABLE t (x INTEGER, pad TEXT)")
+    con.executemany("INSERT INTO t VALUES (?, ?)", ((-i, "x" * 10000) for i in range(400)))
+    cursor = con.execute("SELECT * FROM t ORDER BY x")  # 4 MB, past the sorter's 2 MB in memory
+    cursor.fetchone()  # sorted: the temporary file is open while the rows are read
+    for fd in os.listdir("/proc/self/fd"):
+        try:
+            print(os.readlink(f"/proc/self/fd/{fd}"))
+        except OSError:
+            pass
+""")
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="lists open files through /proc")
+def test_sqlite_temporary_files_go_to_the_data_directory(tmp_path):
+    """The CHX 350 image's AppArmor profile allows the data directory, not /var/tmp, which SQLite would
+    take: "unable to open database file" for the spectra of a 32 h job (2026-12-07)."""
+    data = tmp_path / "data"
+    data.mkdir()
+    env = {k: v for k, v in os.environ.items() if k not in ("SQLITE_TMPDIR", "TMPDIR")}
+    env["QA_DATA_DIR"] = str(data)
+    result = subprocess.run([sys.executable, "-c", SPILL_SCRIPT, DAEMON, str(tmp_path)], env=env,
+                            capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr
+    temporary = [line for line in result.stdout.splitlines() if "etilqs_" in line]
+    assert temporary and all(line.startswith(f"{data}/etilqs_") for line in temporary), result.stdout

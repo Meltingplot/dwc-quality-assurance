@@ -26,6 +26,16 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import qa_settings  # noqa: E402
+
+# SQLite puts a temporary file (a sort larger than its cache, a statement journal past 64 KiB) in the
+# first of $SQLITE_TMPDIR, $TMPDIR, /var/tmp, /usr/tmp, /tmp that passes access(). AppArmor does not
+# mediate access(), so on the CHX 350 image SQLite took /var/tmp, which the profile dsf_plugin_py denies:
+# "unable to open database file" for the spectra of a 32 h job (rpi-image-gen @ b815146, QA 0.1.0-rc.7,
+# 2026-12-07). The data directory is allowed. SQLite reads the variable once, when Python imports
+# sqlite3 (tested with Python 3.12, SQLite 3.45.1, 2026-12-07), so this comes before any import of qa_db.
+os.environ["SQLITE_TMPDIR"] = qa_settings.data_dir()
+
 import qa_log  # noqa: E402
 import qa_patches  # noqa: E402
 
@@ -43,7 +53,6 @@ import qa_db  # noqa: E402
 import qa_gcode  # noqa: E402
 import qa_intercept  # noqa: E402
 import qa_journal  # noqa: E402
-import qa_settings  # noqa: E402
 import qa_timelapse  # noqa: E402
 
 PLUGIN_ID = qa_log.PLUGIN_ID
