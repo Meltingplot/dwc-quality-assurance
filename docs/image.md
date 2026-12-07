@@ -54,6 +54,10 @@ and ffmpeg (below). Because every bundled plugin runs in `dsf_plugin_py`, Vigil 
 `0:/sys` then too. `scripts/sideload.sh` loads this same file on a test machine (docs/sideload.md);
 on the lab machine (image 0.1.0-rc.46) QA started and ran idle with it in enforce mode without a
 denial (2026-09-27); a print job with camera and accelerometer is still to run.
+SQLite's temporary files (a sort larger than its cache, a statement journal past 64 KiB) stay in the
+data directory too: `qa-daemon.py` sets `SQLITE_TMPDIR` to it. Without that SQLite took `/var/tmp`,
+which `dsf_plugin_py` denies, and the spectra of a 32 h job failed with "unable to open database
+file" (lab CHX 350, rpi-image-gen @ b815146, 2026-12-07). So the profile needs no `/var/tmp` rule.
 
 `sbcPermissions` now also names `readSystem` and `writeSystem` (the CSVs are in `0:/sys`);
 `fileSystemAccess` covers them already in DSF's own check.
