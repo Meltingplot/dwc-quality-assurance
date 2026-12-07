@@ -75,7 +75,9 @@ def test_print_whose_status_comes_late_starts_with_it(rig):
 
 
 def test_job_without_print_status_starts_after_the_wait(rig, monkeypatch):
-    now = [qa_collector.time.monotonic()]
+    # Whole seconds, not the real clock: the test lands exactly on the wait, and from a runner's uptime just
+    # below a power of two (250.00000000000003 s) "+ 9, + 1" rounds to 9.99999999999997 s (CI, 2026-12-07)
+    now = [1000.0]
     monkeypatch.setattr(qa_collector.time, "monotonic", lambda: now[0])
     rig.patch({"state": {"status": "busy"}, "job": {"duration": 0, "file": {"fileName": "0:/gcodes/a.gcode"}}})
     now[0] += qa_collector.JOB_STATUS_WAIT_S - 1
