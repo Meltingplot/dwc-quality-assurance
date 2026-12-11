@@ -326,8 +326,8 @@ def _mint_pseudo_member(cls, value):
 
 
 def _add_enum_member(cls, name, value):
-    if name in cls.__members__ or any(m.value == value for m in cls.__members__.values()):
-        return  # the library has it, maybe under another name (3.7.0.post1: MOTOR_STALL_ENCODER)
+    if name in cls.__members__:
+        return  # the library has it (3.7.0.post1: an alias of MOTOR_STALL_ENCODER)
     cache = getattr(cls, "_value2member_map_", None)
     member = cache.get(value) if cache is not None else None
     if member is None:
@@ -346,7 +346,8 @@ def _add_enum_member(cls, name, value):
 # Values DSF reports that dsf-python 3.7.0b1 lacks, added as real members under their
 # DuetAPI names. EndstopType.MotorStallEncoder: DuetSoftwareFramework v3.7-dev @ 46886f5
 # (dwc-vigil, 2026-09-16); still missing in dsf-python 3.7.0b1 (2026-09-26); 3.7.0.post1 has
-# it as MOTOR_STALL_ENCODER (2026-12-11).
+# it as MOTOR_STALL_ENCODER and keeps MotorStallEncoder as an alias in __members__
+# (endstop_type.py:22,30), so the name check skips it there (2026-12-11).
 KNOWN_ENUM_ADDITIONS = {
     "EndstopType": (("MotorStallEncoder", "motorStallEncoder"),),
 }
