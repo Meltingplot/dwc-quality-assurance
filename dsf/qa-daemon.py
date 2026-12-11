@@ -12,7 +12,7 @@ thread and asyncio loop; the G-code layer index is built in a background thread;
 has a capture thread and an encoder thread (qa_timelapse); accelerometer recordings run in their
 own thread (qa_accel).
 
-Targets DSF 3.7 / dsf-python 3.7.0b1 on Python >= 3.11.
+Targets DSF 3.7 / dsf-python 3.7.0b1 (the image) and 3.7.0.post1 on Python >= 3.11.
 """
 
 import json
@@ -203,7 +203,9 @@ def main():
 
     def connect_interceptor():
         # both file channels: a job on the second motion system sends M240 on File2
-        conn = InterceptConnection(InterceptionMode.PRE, channels=[CodeChannel.File, CodeChannel.File2],
+        files = [qa_patches.enum_member(CodeChannel, "FILE", "File"),
+                 qa_patches.enum_member(CodeChannel, "FILE2", "File2")]
+        conn = InterceptConnection(InterceptionMode.PRE, channels=files,
                                    filters=[qa_intercept.FILTER], auto_flush=True, auto_evaluate_expression=True)
         conn.connect()
         return conn

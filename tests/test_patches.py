@@ -1,6 +1,9 @@
-"""The dsf-python patches, run against the real library (dsf-python 3.7.0b1, as on the image)."""
+"""The dsf-python patches, run against the real library: 3.7.0b1 as on the image, 3.7.0.post1 as a
+new installation gets it (CI runs both)."""
 
 import json
+import warnings
+from importlib.metadata import version
 
 import pytest
 
@@ -10,6 +13,11 @@ qa_patches.apply()
 
 from dsf.object_model import ObjectModel  # noqa: E402
 
+DSF_PYTHON = version("dsf-python")
+# Patches 3.7.0.post1 no longer needs: it has the fix itself and the patch says so (2026-12-11)
+FIXED_AFTER_B1 = {"board_state", "axis_letter", "missing_properties", "sensor_accelerometers",
+                  "digit_property_names"}
+
 
 def model_from(data):
     om = ObjectModel()
@@ -18,7 +26,10 @@ def model_from(data):
 
 
 def test_all_patches_apply():
-    assert set(qa_patches.apply()) == {name for name, _ in qa_patches.PATCHES}
+    expected = {name for name, _ in qa_patches.PATCHES}
+    if DSF_PYTHON != "3.7.0b1":
+        expected -= FIXED_AFTER_B1
+    assert set(qa_patches.apply()) == expected
 
 
 def test_rotating_magnet_keeps_agc_and_mm_per_rev():
@@ -61,16 +72,17 @@ def test_sensor_accelerometers():
 
 
 def test_pressure_advance_k0_k1_survive():
+    # k_0/k_1, the names the deserializer looks for: 3.7.0.post1 declares them so, 3.7.0b1 gets an alias
     om = model_from({"move": {"extruders": [{"pressAdv": {"k0": 0.05, "k1": 0.01, "d": 0.02}}]}})
     pa = om.move.extruders[0].press_adv
-    assert (pa.k0, pa.k1, pa.d) == pytest.approx((0.05, 0.01, 0.02))
+    assert (pa.k_0, pa.k_1, pa.d) == pytest.approx((0.05, 0.01, 0.02))
 
 
 def test_build_object_cancelled():
     om = model_from({"job": {"build": {"currentObject": 1, "m486Names": True,
                                        "objects": [{"name": "a", "cancelled": True}]}}})
-    assert om.job.build.objects[0].canceled is True
-    assert om.job.build.m486_names is True
+    assert om.job.build.objects[0].cancelled is True
+    assert om.job.build.m_486_names is True
 
 
 def test_null_custom_info_does_not_drop_the_patch():
@@ -118,18 +130,45 @@ def test_null_led_strip_and_keepout_coordinates_items():
 
 
 def test_unknown_enum_value_is_kept():
+    # an expansion board: 3.7.0.post1 keeps `state` on ExpansionBoard only
     om = model_from({"sensors": {"endstops": [{"type": "somethingNew", "triggered": False}],
                                  "analog": [{"name": "x", "lastReading": 20}]},
-                     "boards": [{"state": "timedOut"}]})
+                     "boards": [{}, {"state": "timedOut"}, {"state": "somethingNewer"}]})
     assert om.sensors.endstops[0].type == "somethingNew"
     assert om.sensors.analog[0].last_reading == 20
-    assert om.boards[0].state == "timedOut"
+    assert om.boards[1].state == "timedOut"
+    assert om.boards[2].state == "somethingNewer"
 
 
 def test_motor_stall_encoder_is_a_real_member():
     from dsf.object_model.sensors.endstop_type import EndstopType
 
-    assert EndstopType("motorStallEncoder").name == "MotorStallEncoder"
+    member = EndstopType("motorStallEncoder")
+    # MotorStallEncoder (added by QA to 3.7.0b1) or MOTOR_STALL_ENCODER (3.7.0.post1's own); never renamed
+    assert member in list(EndstopType)
+    assert member.name == ("MotorStallEncoder" if DSF_PYTHON == "3.7.0b1" else "MOTOR_STALL_ENCODER")
+
+
+@pytest.mark.parametrize("module,cls,names,value", [
+    ("dsf.http", "HttpResponseType", ("PLAIN_TEXT", "PlainText"), "plainText"),
+    ("dsf.object_model", "MessageType", ("WARNING", "Warning"), 1),
+    ("dsf.object_model", "LogLevel", ("WARN", "Warn"), "warn"),
+    ("dsf.commands.code_channel", "CodeChannel", ("FILE2", "File2"), "File2"),
+    # the one value that differs between the versions
+    ("dsf.object_model", "HttpEndpointType", ("WEBSOCKET", "WebSocket"),
+     "webSocket" if DSF_PYTHON == "3.7.0b1" else "WebSocket"),
+])
+def test_enum_member_finds_the_name_without_a_deprecation_warning(module, cls, names, value):
+    import importlib
+
+    enum_cls = getattr(importlib.import_module(module), cls)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        member = qa_patches.enum_member(enum_cls, *names)
+    assert member.value == value
+    assert member.name == (names[1] if DSF_PYTHON == "3.7.0b1" else names[0])
+    with pytest.raises(AttributeError):
+        qa_patches.enum_member(enum_cls, "NO_SUCH_MEMBER")
 
 
 def test_axis_letter_null_byte():

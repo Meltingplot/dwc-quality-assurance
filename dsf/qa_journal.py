@@ -1,7 +1,7 @@
 """Object model journal (PLAN.md §5.13, Tim 2026-09-29): every change of the object model during a job,
 so that problems nobody thought of can still be investigated afterwards.
 
-Recording: DSF's patches as they arrive (the raw JSON text, so no float loses digits; dsf-python makes
+Recording: DSF's patches as they arrive (the raw JSON text, so no float loses digits; dsf-python 3.7.0b1 makes
 ``json.dumps`` write ``%g``, object_model/model_object.py:9-17) and full snapshots from DSF at the job start,
 every ``journal.snapshotIntervalMin`` and at the job end, into ``journal/<job id>/journal.jsonl.gz``. One
 line per entry, ``{"t":<epoch ms>,"snapshot":{…}}`` or ``{"t":<epoch ms>,"patch":{…}}``; one gzip member

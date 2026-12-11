@@ -14,6 +14,7 @@ import qa_api
 import qa_db
 import qa_gcode
 import qa_journal
+import qa_patches
 
 from conftest import GCODE
 
@@ -486,5 +487,5 @@ def test_register_endpoints_includes_the_websocket(ctx):
 
     endpoints = qa_api.register_endpoints(Cmd(), ctx)
     assert len(endpoints) == len(qa_api.ENDPOINTS) + 1
-    assert (HttpEndpointType.WebSocket, "QualityAssurance", "live") in registered
+    assert (qa_patches.enum_member(HttpEndpointType, "WEBSOCKET", "WebSocket"), "QualityAssurance", "live") in registered
     assert (HttpEndpointType.POST, "QualityAssurance", "settings") in registered

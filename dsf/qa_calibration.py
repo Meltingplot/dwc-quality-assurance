@@ -25,8 +25,9 @@ Not in the model, so from elsewhere:
 DSF puts the replies of the job's codes into ``messages[]`` (DuetSoftwareFramework v3.7-dev @ cd3ae65f
 Codes/Pipelines/Executed.cs:211-213, Utility/Logger.cs:370-376).
 
-Stored as JSON, the scan coefficients keep 6 significant digits: dsf-python 3.7.0b1 makes every
-``json.dumps`` of the process write floats with ``%g`` (object_model/model_object.py:9-17, 2026-09-29).
+Stored as JSON, the scan coefficients keep 6 significant digits with dsf-python 3.7.0b1, which makes every
+``json.dumps`` of the process write floats with ``%g`` (object_model/model_object.py:9-17, 2026-09-29), and
+all of them with 3.7.0.post1, which does not (2026-12-11).
 """
 
 import collections

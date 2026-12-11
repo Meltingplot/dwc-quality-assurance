@@ -3,7 +3,7 @@
 # Run the GitHub Actions CI pipeline (.github/workflows/ci.yml) locally.
 #
 # Everything is kept inside .ci-local/ (gitignored):
-#   .ci-local/venv               Python virtualenv: pytest, pytest-cov, dsf-python 3.7.0b1
+#   .ci-local/venv-<dsf-python>  Python virtualenvs: pytest, pytest-cov and one dsf-python version each
 #   .ci-local/DuetWebControl     Meltingplot/DuetWebControl checkout for the package build
 #   .ci-local/dist               built plugin ZIP
 #   .ci-local/version-backup     plugin.json / package.json snapshots
@@ -12,8 +12,8 @@
 #   scripts/ci-local.sh [stage ...]
 #
 # Stages:
-#   python      pytest (venv, host Python >= 3.11)
-#   matrix      pytest on Python 3.11/3.12/3.13 via Docker (the CI matrix)
+#   python      pytest (venv, host Python >= 3.11), once per dsf-python version
+#   matrix      pytest on Python 3.11/3.12/3.13 x the dsf-python versions via Docker (the CI matrix)
 #   frontend    npm ci + lint + vitest
 #   build       DWC checkout + build-plugin-pkg -> QualityAssurance-<version>.zip
 #   all         python + frontend + build (default)
@@ -22,18 +22,20 @@
 #   DWC_REF=v3.7-dev    Meltingplot/DuetWebControl ref to build against
 #   BUILD_DOCKER=0      never fall back to Docker when the host Node is < 22
 #   PYTHON=python3      interpreter used to create the venv
+#   DSF_PYTHON="3.7.0b1 3.7.0.post1"   dsf-python versions to test against (3.7.0b1: the CHX 350 image;
+#                                      3.7.0.post1: what plugin.json's unpinned dependency installs)
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$ROOT/.ci-local"
-VENV="$WORK/venv"
 DIST="$WORK/dist"
 DWC_DIR="$WORK/DuetWebControl"
 DWC_REF="${DWC_REF:-v3.7-dev}"
 PYTHON="${PYTHON:-python3}"
 PY_MATRIX=(3.11 3.12 3.13)
-PY_DEPS=("pytest>=8" "pytest-cov>=5" "dsf-python==3.7.0b1")
+read -r -a DSF_VERSIONS <<< "${DSF_PYTHON:-3.7.0b1 3.7.0.post1}"
+PY_DEPS=("pytest>=8" "pytest-cov>=5")
 
 step() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 ok()   { printf '\033[1;32m[ok]\033[0m %s\n' "$*"; }
@@ -42,34 +44,40 @@ die()  { printf '\033[1;31m[fail]\033[0m %s\n' "$*" >&2; exit 1; }
 mkdir -p "$WORK"
 
 stage_python() {
-    step "Python tests (venv, $($PYTHON -V))"
-    if [ ! -x "$VENV/bin/python" ]; then
-        "$PYTHON" -m venv "$VENV"
-    fi
-    "$VENV/bin/python" -m pip install --quiet --upgrade pip
-    "$VENV/bin/python" -m pip install --quiet "${PY_DEPS[@]}"
-    cd "$ROOT"
-    PYTHONPATH=dsf "$VENV/bin/python" -m pytest tests/ -v --tb=short --cov --cov-report=term-missing
-    ok "Python tests passed"
+    for dsf in "${DSF_VERSIONS[@]}"; do
+        local venv="$WORK/venv-$dsf"
+        step "Python tests (venv, $($PYTHON -V), dsf-python $dsf)"
+        if [ ! -x "$venv/bin/python" ]; then
+            "$PYTHON" -m venv "$venv"
+        fi
+        "$venv/bin/python" -m pip install --quiet --upgrade pip
+        "$venv/bin/python" -m pip install --quiet "${PY_DEPS[@]}" "dsf-python==$dsf"
+        (cd "$ROOT" && PYTHONPATH=dsf "$venv/bin/python" -m pytest tests/ -v --tb=short --cov --cov-report=term-missing) \
+            || die "Python tests failed with dsf-python $dsf"
+    done
+    ok "Python tests passed (dsf-python ${DSF_VERSIONS[*]})"
 }
 
 stage_matrix() {
-    step "Python matrix via Docker (${PY_MATRIX[*]})"
+    step "Python matrix via Docker (${PY_MATRIX[*]} x dsf-python ${DSF_VERSIONS[*]})"
     command -v docker >/dev/null || die "docker not available"
     for v in "${PY_MATRIX[@]}"; do
-        step "Python $v (docker)"
-        docker run --rm \
-            -v "$ROOT:/src:ro" \
-            -w /tmp/work \
-            -e PYTHONPATH=dsf \
-            "python:$v-slim" \
-            bash -c 'set -e
-                     cp -r /src/. /tmp/work
-                     rm -rf /tmp/work/.ci-local /tmp/work/node_modules
-                     find /tmp/work -name __pycache__ -type d -prune -exec rm -rf {} +
-                     pip install --quiet --root-user-action=ignore "pytest>=8" "pytest-cov>=5" "dsf-python==3.7.0b1"
-                     pytest tests/ -q --tb=short' \
-            || die "Python $v failed"
+        for dsf in "${DSF_VERSIONS[@]}"; do
+            step "Python $v, dsf-python $dsf (docker)"
+            docker run --rm \
+                -v "$ROOT:/src:ro" \
+                -w /tmp/work \
+                -e PYTHONPATH=dsf \
+                -e DSF="$dsf" \
+                "python:$v-slim" \
+                bash -c 'set -e
+                         cp -r /src/. /tmp/work
+                         rm -rf /tmp/work/.ci-local /tmp/work/node_modules
+                         find /tmp/work -name __pycache__ -type d -prune -exec rm -rf {} +
+                         pip install --quiet --root-user-action=ignore "pytest>=8" "pytest-cov>=5" "dsf-python==$DSF"
+                         pytest tests/ -q --tb=short' \
+                || die "Python $v with dsf-python $dsf failed"
+        done
     done
     ok "Python matrix passed"
 }

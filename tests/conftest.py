@@ -1,5 +1,5 @@
-"""Shared fixtures: a real dsf-python 3.7.0b1 object model (with QA's patches) fed by JSON, and a
-database writer on a temporary directory."""
+"""Shared fixtures: a real dsf-python object model (3.7.0b1 or 3.7.0.post1, with QA's patches) fed by
+JSON, and a database writer on a temporary directory."""
 
 import copy
 import json
@@ -16,6 +16,18 @@ import qa_collector  # noqa: E402
 import qa_db  # noqa: E402
 import qa_gcode  # noqa: E402
 import qa_settings  # noqa: E402
+
+
+def pytest_configure(config):
+    """dsf-python 3.7.0.post1 warns on the old enum member names (DeprecatedWarning, a UserWarning: on
+    stderr, an error line in DSF's console). QA goes through qa_patches.enum_member; a test that hits an
+    old name fails. 3.7.0b1 has no such warning."""
+    try:
+        from dsf.utils import DeprecatedWarning  # noqa: F401
+    except ImportError:
+        return
+    config.addinivalue_line("filterwarnings", "error::dsf.utils.DeprecatedWarning")
+
 
 # A CHX 350-like machine: bed heater 0, nozzle heater 1 (tool 0), analog sensors bed, nozzle and
 # "SZP coil" (the chamber reading), a rotating-magnet monitor on extruder 0, a main board and a

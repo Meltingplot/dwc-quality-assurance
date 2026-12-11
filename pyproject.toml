@@ -4,8 +4,9 @@ version = "0.1.0"
 requires-python = ">=3.11"
 
 [project.optional-dependencies]
-# The daemon runs against dsf-python 3.7.0b1 on the CHX 350 image; the tests use the same
-# library for real (object model deserialization and the patches), not a mock
+# The daemon runs against dsf-python 3.7.0b1 on the CHX 350 image and 3.7.0.post1 where the unpinned
+# dependency is installed anew; the tests use the library for real (object model deserialization and the
+# patches), not a mock. CI and scripts/ci-local.sh run them against both versions.
 test = ["pytest>=8.0", "pytest-cov>=5.0", "dsf-python==3.7.0b1"]
 
 [tool.pytest.ini_options]

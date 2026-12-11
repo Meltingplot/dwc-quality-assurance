@@ -4,6 +4,8 @@ map file and the two replies the model lacks. The numbers are the CHX 350's prin
 
 import os
 
+import pytest
+
 import qa_calibration
 import qa_collector
 import qa_db
@@ -137,9 +139,11 @@ def test_print_start_calibrations_are_events_and_context(rig, tmp_path):
     assert second["corrections"] == [-0.00721, -0.0345, 0.0354, -0.0249] and second["after"]["deviation"] == 4.258e-18
     assert events[2]["payload"] == {"current": 16, "offset": 133919, "ts": events[2]["ts_ms"]}
     probe = events[3]["payload"]
-    # 6 significant digits: dsf-python makes json.dumps write floats with %g (object_model/model_object.py:9-17)
-    assert (probe["threshold"], probe["scanCoefficients"], probe["rmsError"]) == (
-        8924, [-0.00613104, -0.00215073, 1.02833e-06, -4.41466e-10], 0.003)
+    # 6 significant digits with dsf-python 3.7.0b1, which makes json.dumps write floats with %g
+    # (object_model/model_object.py:9-17); all of them with 3.7.0.post1, which does not (2026-12-11)
+    assert (probe["threshold"], probe["rmsError"]) == (8924, 0.003)
+    assert probe["scanCoefficients"] == pytest.approx([-0.006131041, -0.002150733, 1.0283316e-06, -4.4146634e-10],
+                                                      rel=1e-5)
     mesh = events[4]["payload"]
     assert (mesh["mean"], mesh["deviation"], mesh["minError"], mesh["maxError"], mesh["points"], mesh["ts"]) == (
         -0.121, 0.145, -0.492, 0.2, 5, mesh_ms)

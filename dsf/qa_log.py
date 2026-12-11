@@ -42,14 +42,17 @@ class DeferredWarnings(logging.Handler):
             return
         from dsf.object_model import LogLevel, MessageType
 
+        from qa_patches import enum_member
+
+        warning, warn = enum_member(MessageType, "WARNING", "Warning"), enum_member(LogLevel, "WARN", "Warn")
         while self.pending:
             text = self.pending[0]
             try:
                 if lock is not None:
                     with lock:
-                        cmd.write_message(MessageType.Warning, f"[{PLUGIN_ID}]: {text}", True, LogLevel.Warn)
+                        cmd.write_message(warning, f"[{PLUGIN_ID}]: {text}", True, warn)
                 else:
-                    cmd.write_message(MessageType.Warning, f"[{PLUGIN_ID}]: {text}", True, LogLevel.Warn)
+                    cmd.write_message(warning, f"[{PLUGIN_ID}]: {text}", True, warn)
             except Exception:
                 sys.stderr.write(text + "\n")
                 sys.stderr.flush()

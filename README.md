@@ -33,7 +33,7 @@ Settings › Plugins.
 ```bash
 npm ci
 npm run lint && npm test          # frontend (vitest, Vuetify 4)
-scripts/ci-local.sh python        # daemon tests against dsf-python 3.7.0b1
+scripts/ci-local.sh python        # daemon tests against dsf-python 3.7.0b1 and 3.7.0.post1
 scripts/ci-local.sh build         # plugin ZIP against Meltingplot/DuetWebControl v3.7-dev
 ```
 

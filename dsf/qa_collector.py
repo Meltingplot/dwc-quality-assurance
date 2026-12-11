@@ -1254,8 +1254,9 @@ class Collector:
         for i, ext in qa_channels.items(getattr(getattr(model, "move", None), "extruders", None)):
             values[("stepsPerMm", i)] = qa_channels.number(getattr(ext, "steps_per_mm", None))
             pa = getattr(ext, "press_adv", None)
-            for name in ("k0", "k1", "d"):
-                values[(f"pressAdv.{name}", i)] = qa_channels.number(getattr(pa, name, None)) if pa is not None else None
+            # k_0/k_1: dsf-python 3.7.0.post1's names, an alias in 3.7.0b1 (qa_patches digit_property_names)
+            for prop, name in (("k_0", "k0"), ("k_1", "k1"), ("d", "d")):
+                values[(f"pressAdv.{name}", i)] = qa_channels.number(getattr(pa, prop, None)) if pa is not None else None
             nl = getattr(ext, "nonlinear", None)
             for prop, name in (("a", "a"), ("b", "b"), ("upper_limit", "upperLimit")):
                 values[(f"nonlinear.{name}", i)] = qa_channels.number(getattr(nl, prop, None)) if nl is not None else None
