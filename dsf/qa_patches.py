@@ -464,6 +464,35 @@ def _patch_sensor_accelerometers():
     return True
 
 
+# --- Values DSF 3.7.1 made nullable ------------------------------------------------------------
+
+def _patch_dsf_371_nullables():
+    """[new] DSF 3.7.1 made four values nullable "as reported by RRF" (DuetSoftwareFramework 35d31a58f, in
+    Meltingplot/DuetSoftwareFramework v3.7-dev @ 49fcb487f): ``state.powerFailScript`` (null without M911),
+    ``job.file.fileName``, the items of ``ledStrips`` and of ``move.keepout[].coords``. dsf-python declares them
+    non-nullable, and the TypeError takes down the whole ``get_object_model()``: on the CHX 350 with DSF 3.7.1, QA
+    ended at its first model and was restarted every 2-4 s (2026-12-11). Each one is declared here as DuetAPI
+    declares it now. dsf-python 3.7.0b1 refuses the first, third and fourth; 3.7.0.post1 (latest on PyPI) all four
+    (verified 2026-12-11). ``file_name`` is nullable in 3.7.0b1 already."""
+    from typing import Optional
+
+    from dsf.object_model import ObjectModel
+    from dsf.object_model.job.gcode_fileinfo import GCodeFileInfo
+    from dsf.object_model.led_strips.led_strip import LedStrip
+    from dsf.object_model.model_collection import ModelCollection
+    from dsf.object_model.move.keepout_zone import KeepoutZone, KeepoutZoneCoordinates
+    from dsf.object_model.state.state import State
+    from dsf.object_model.utils import model_prop, nullable_model_prop
+
+    State.power_fail_script = nullable_model_prop("power_fail_script", str)
+    GCodeFileInfo.file_name = nullable_model_prop("file_name", str)
+    ObjectModel.led_strips = model_prop("led_strips", ModelCollection[Optional[LedStrip]],
+                                        ModelCollection(Optional[LedStrip]))
+    KeepoutZone.coords = model_prop("coords", ModelCollection[Optional[KeepoutZoneCoordinates]],
+                                    ModelCollection(Optional[KeepoutZoneCoordinates]))
+    return True
+
+
 PATCHES = (
     ("greeting", _patch_greeting),
     ("receive_json", _patch_receive_json),
@@ -474,6 +503,7 @@ PATCHES = (
     ("enum_missing", _patch_enum_missing),
     ("missing_properties", _patch_missing_properties),
     ("sensor_accelerometers", _patch_sensor_accelerometers),
+    ("dsf_371_nullables", _patch_dsf_371_nullables),
     # after missing_properties, so an added property with a digit gets its alias too
     ("digit_property_names", _patch_digit_property_names),
 )
