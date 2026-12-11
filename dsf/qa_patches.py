@@ -11,6 +11,11 @@ QA targets DSF/DWC 3.7 only. The patches below were taken over from dwc-vigil
 (``dsf/vigil-daemon.py``, the ones tagged [both] or [3.7 only]) or are new; each comment
 says which. Verified against dsf-python 3.7.0b1 (PyPI; git 3.7.0-beta.1 + b1af5bb) and
 DuetSoftwareFramework v3.7-dev @ cd3ae65f on 2026-09-26.
+
+Two dsf-python versions run QA: 3.7.0b1 on the CHX 350 image, and 3.7.0.post1 (PyPI and git tag
+3.7.0.post1, 2026-10-08) wherever the plugin's unpinned ``dsf-python`` dependency is installed anew.
+3.7.0.post1 fixes several of the model bugs itself; those patches check for the fix and return False
+(compared 2026-12-11, see each docstring). It also renamed the enum members, see ``enum_member``.
 """
 
 import codecs
@@ -33,6 +38,22 @@ def _patch_property_setter(cls, name, setter):
         return False
     setattr(cls, name, prop.setter(setter))
     return True
+
+
+# --- Enum member names --------------------------------------------------------------------------
+
+def enum_member(enum_cls, *names):
+    """The member of ``enum_cls`` under the first of ``names`` it has. dsf-python 3.7.0.post1 renamed
+    the enum members (``HttpResponseType.PlainText`` → ``PLAIN_TEXT``) and kept the old names as aliases
+    that warn on every new call site (``dsf.utils.DeprecatedWarning``, a UserWarning: Python prints it
+    on stderr, which DSF shows as an error in the console); 3.7.0b1 has only the old names. Values
+    differ too (``HttpEndpointType.WebSocket``: "webSocket" in 3.7.0b1, "WebSocket" in 3.7.0.post1),
+    so the lookup goes by name, newest first. ``__members__`` is read directly, which never warns."""
+    members = enum_cls.__members__
+    for name in names:
+        if name in members:
+            return members[name]
+    raise AttributeError(f"{enum_cls.__name__} has none of {names}")
 
 
 # --- Greeting ---------------------------------------------------------------------------------
@@ -87,7 +108,8 @@ def read_json_object(recv, timeout=3, buff_size=4096):
 def _patch_greeting():
     """[from Vigil] dsf-python reads DSF's greeting with a fixed ``socket.recv(50)``; DSF 3.7
     sends a longer one (it carries a GUID), the JSON is cut and ``json.loads`` fails with
-    "Unterminated string". dsf-python 3.7 calls the method ``_connect``."""
+    "Unterminated string". dsf-python 3.7 calls the method ``_connect``. Still so in 3.7.0.post1
+    (2026-12-11)."""
     from dsf.connections.base_connection import BaseConnection
     from dsf.connections.exceptions import IncompatibleVersionException
     from dsf.connections.init_messages.server_init_message import ServerInitMessage
@@ -136,7 +158,8 @@ def _patch_receive_json():
 
     Replaced by the string-aware ``json_object_end``, an incremental UTF-8 decoder per connection
     and ConnectionError on end of stream. Same contract otherwise: a str, leftovers in ``self.input``,
-    TimeoutError after ``self.timeout`` seconds without a complete object."""
+    TimeoutError after ``self.timeout`` seconds without a complete object. 3.7.0.post1 reads the same
+    way (2026-12-11)."""
     from dsf.connections.base_connection import BaseConnection
 
     def _receive_json(self):
@@ -175,7 +198,8 @@ def _patch_endpoint_close():
     those at exit, so the daemon never ended after SIGTERM and DSF killed it after its 4 s
     (DuetPluginService StopPlugin.cs:63-75, StopTimeout 4000; DSF v3.7-dev @ cd3ae65f). Seen on the
     CHX 350 on 2026-09-28: 20 of 25 endpoint loops still in epoll_wait, the main thread joining them.
-    The stop now runs inside the loop (``call_soon_threadsafe``)."""
+    The stop now runs inside the loop (``call_soon_threadsafe``). 3.7.0.post1 does the same itself
+    (http.py:162-174, 2026-12-11); the patch replaces it with the same steps."""
     from dsf.http import HttpEndpointUnixSocket
 
     def _close(self):
@@ -237,7 +261,9 @@ def _patch_set_model_prop_none():
 
 def _patch_board_state():
     """[from Vigil] ``BoardState`` lacks values DSF reports (``timedOut``); the setter's
-    ValueError takes down the whole ``get_object_model()``."""
+    ValueError takes down the whole ``get_object_model()``. 3.7.0.post1 has ``TIMED_OUT`` and keeps
+    ``state`` on ``ExpansionBoard`` only, so ``Board.state`` is no property there: not needed
+    (unknown values still go through ``enum_missing``; 2026-12-11)."""
     from dsf.object_model.boards.boards import Board, BoardState
 
     def _safe_state_setter(self, value):
@@ -254,8 +280,15 @@ def _patch_board_state():
 
 def _patch_axis_letter():
     """[from Vigil] ``Axis.letter`` crashes on ``'\\x00'`` from axes the firmware has not
-    configured yet (daemon started before config.g ran)."""
+    configured yet (daemon started before config.g ran). 3.7.0.post1 declares ``AxisLetter.none``
+    as ``'\\x00'`` itself (axis.py, 2026-12-11): not needed there."""
     from dsf.object_model.move.axis import Axis, AxisLetter
+
+    try:
+        AxisLetter("\x00")
+        return False  # the library takes it by now
+    except ValueError:
+        pass
 
     def _safe_letter_setter(self, value):
         try:
@@ -293,8 +326,8 @@ def _mint_pseudo_member(cls, value):
 
 
 def _add_enum_member(cls, name, value):
-    if name in cls.__members__:
-        return
+    if name in cls.__members__ or any(m.value == value for m in cls.__members__.values()):
+        return  # the library has it, maybe under another name (3.7.0.post1: MOTOR_STALL_ENCODER)
     cache = getattr(cls, "_value2member_map_", None)
     member = cache.get(value) if cache is not None else None
     if member is None:
@@ -312,7 +345,8 @@ def _add_enum_member(cls, name, value):
 
 # Values DSF reports that dsf-python 3.7.0b1 lacks, added as real members under their
 # DuetAPI names. EndstopType.MotorStallEncoder: DuetSoftwareFramework v3.7-dev @ 46886f5
-# (dwc-vigil, 2026-09-16); still missing in dsf-python 3.7.0b1 (2026-09-26).
+# (dwc-vigil, 2026-09-16); still missing in dsf-python 3.7.0b1 (2026-09-26); 3.7.0.post1 has
+# it as MOTOR_STALL_ENCODER (2026-12-11).
 KNOWN_ENUM_ADDITIONS = {
     "EndstopType": (("MotorStallEncoder", "motorStallEncoder"),),
 }
@@ -374,7 +408,9 @@ def _patch_digit_property_names():
     therefore never written; ``move.extruders[].pressAdv.k0`` stays 0.0 whatever RRF reports.
     Register the property object a second time under the name the deserializer looks for
     (same storage, so reading ``k0`` returns the value). Generic: any property whose name
-    does not survive the ``snake_to_camel`` → ``camel_to_snake`` round trip gets an alias."""
+    does not survive the ``snake_to_camel`` → ``camel_to_snake`` round trip gets an alias.
+    3.7.0.post1 declares them under the split names (``k_0``, ``m_486_names``; 2026-12-11): nothing to
+    alias there. QA reads the split names, which work with both versions."""
     from dsf.utils import camel_to_snake, snake_to_camel
 
     aliases = []
@@ -395,7 +431,8 @@ def _patch_digit_property_names():
 #   (float; dsf-python has mm_per_pulse instead), BuildObject.Cancelled (bool; dsf-python spells
 #   it `canceled`), FilamentMonitor.FilamentPresent (bool?).
 # DuetSoftwareFramework v3.7-dev @ cd3ae65f, DuetAPI/ObjectModel/Sensors/FilamentMonitors/*.cs,
-# Job/BuildObject.cs; dsf-python 3.7.0b1; compared 2026-09-26.
+# Job/BuildObject.cs; dsf-python 3.7.0b1; compared 2026-09-26. dsf-python 3.7.0.post1 has all of them,
+# `cancelled` spelled as DuetAPI does (2026-12-11).
 KNOWN_PROPERTY_ADDITIONS = (
     ("dsf.object_model.sensors.filament_monitors.rotating_magnet_filament_monitor",
      "RotatingMagnetFilamentMonitor", "agc", True, int, None),
@@ -446,7 +483,8 @@ def _patch_sensor_accelerometers():
     ``Resolution`` and ``SamplingRate`` (DuetSoftwareFramework v3.7-dev @ cd3ae65f, commit 524fdc4c,
     DuetAPI/ObjectModel/Sensors/Accelerometer.cs + Sensors.cs). dsf-python 3.7.0b1 still has only
     ``Board.accelerometer`` (orientation, points, runs), so update_from_json() skipped the list.
-    Compared 2026-09-27. The existing class gets the three properties and becomes the item type."""
+    Compared 2026-09-27. The existing class gets the three properties and becomes the item type.
+    3.7.0.post1 has ``Sensors.accelerometers`` with all of them (2026-12-11)."""
     from typing import Optional
 
     from dsf.object_model.boards.accelerometer import Accelerometer

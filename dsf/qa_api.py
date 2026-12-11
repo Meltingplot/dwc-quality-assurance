@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 import qa_db
 import qa_gcode
 import qa_journal
+import qa_patches
 import qa_planner
 import qa_queries
 from qa_log import PLUGIN_ID, logger
@@ -650,7 +651,8 @@ def call(ctx, func, request):
 def _make_handler(ctx, func):
     from dsf.http import HttpResponseType
 
-    kinds = {"json": HttpResponseType.JSON, "text": HttpResponseType.PlainText, "file": HttpResponseType.File}
+    kinds = {"json": HttpResponseType.JSON, "text": qa_patches.enum_member(HttpResponseType, "PLAIN_TEXT", "PlainText"),
+             "file": qa_patches.enum_member(HttpResponseType, "FILE", "File")}
 
     async def _handler(http_conn):
         try:
@@ -702,7 +704,7 @@ def make_live_handler(ctx):
         if request is None or not authorized(request):
             try:
                 await http_conn.send_response(CLOSE_POLICY_VIOLATION, "a DWC session is required",
-                                              HttpResponseType.PlainText)
+                                              qa_patches.enum_member(HttpResponseType, "PLAIN_TEXT", "PlainText"))
             except (ConnectionError, OSError):
                 pass  # the client is gone already
             finally:
@@ -761,7 +763,7 @@ def register_endpoints(cmd, ctx, endpoints=None, live=True):
         items.append(("WebSocket", "live", make_live_handler(ctx)))
     for method, path, handler in items:
         endpoint_type = {"GET": HttpEndpointType.GET, "POST": HttpEndpointType.POST,
-                         "WebSocket": HttpEndpointType.WebSocket}[method]
+                         "WebSocket": qa_patches.enum_member(HttpEndpointType, "WEBSOCKET", "WebSocket")}[method]
         try:
             with ctx.cmd_lock:
                 endpoint = cmd.add_http_endpoint(endpoint_type, API_NAMESPACE, path)

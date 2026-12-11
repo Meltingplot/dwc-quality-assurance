@@ -157,10 +157,13 @@ class FakeDsf:
 
 
 # A code as DSF 3.7 serialises it (DuetAPI Commands/Code/Code.cs properties, Parameter.cs:855-866;
-# v3.7-dev @ cd3ae65f): M240 L12 from inside a macro on the File channel
+# v3.7-dev @ cd3ae65f): M240 L12 from inside a macro on the File channel. Keyword and flags are numbers
+# (KeywordType.cs:8 and CodeFlags.cs:10 JsonNumberEnumConverter, KeywordType.None = 0, CodeFlags.IsFromMacro
+# = 8; Meltingplot/DuetSoftwareFramework v3.7-dev @ 49fcb487f, 2026-12-11). dsf-python 3.7.0b1 took the
+# names as well, 3.7.0.post1 refuses them ("Expected parameter 'keyword' to be of type int").
 M240_FROM_MACRO = {"command": "Code", "sourceConnection": 0, "result": None, "type": "M", "channel": "File",
-                   "lineNumber": 9, "indent": 0, "keyword": "None", "keywordArgument": None, "majorNumber": 240,
-                   "minorNumber": -1, "flags": "IsFromMacro", "comment": None, "filePosition": 211, "length": 9,
+                   "lineNumber": 9, "indent": 0, "keyword": 0, "keywordArgument": None, "majorNumber": 240,
+                   "minorNumber": -1, "flags": 8, "comment": None, "filePosition": 211, "length": 9,
                    "parameters": [{"letter": "L", "value": "12", "isString": False}]}
 
 
@@ -170,7 +173,9 @@ def test_conversation_with_dsf(tmp_path):
     lapse = Lapse()
 
     def connect():
-        conn = InterceptConnection(InterceptionMode.PRE, channels=[CodeChannel.File, CodeChannel.File2],
+        files = [qa_patches.enum_member(CodeChannel, "FILE", "File"),
+                 qa_patches.enum_member(CodeChannel, "FILE2", "File2")]
+        conn = InterceptConnection(InterceptionMode.PRE, channels=files,
                                    filters=[qa_intercept.FILTER], auto_flush=True, auto_evaluate_expression=True)
         conn.connect(socket_file=path)
         return conn

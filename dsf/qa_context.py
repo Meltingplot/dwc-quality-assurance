@@ -66,8 +66,9 @@ def extruders(model):
             "filament": getattr(ext, "filament", None),
             "filamentDiameter": _num(getattr(ext, "filament_diameter", None)),
             "microstepping": microstepping(ext),
+            # k_0/k_1: dsf-python 3.7.0.post1's names, an alias in 3.7.0b1 (qa_patches digit_property_names)
             "pressAdv": None if pa is None else {
-                "k0": _num(getattr(pa, "k0", None)), "k1": _num(getattr(pa, "k1", None)),
+                "k0": _num(getattr(pa, "k_0", None)), "k1": _num(getattr(pa, "k_1", None)),
                 "d": _num(getattr(pa, "d", None))},
             "nonlinear": None if nl is None else {
                 "a": _num(getattr(nl, "a", None)), "b": _num(getattr(nl, "b", None)),

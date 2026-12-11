@@ -12,6 +12,7 @@ Read the code or the wiki before writing against dsf-python, DSF, DWC or RRF:
 | What | Where |
 |---|---|
 | dsf-python 3.7.0b1 (what the image runs) | `pip download dsf-python==3.7.0b1`, or git `Duet3D/dsf-python@3.7.0-beta.1` |
+| dsf-python 3.7.0.post1 (what the unpinned `sbcPythonDependencies` installs anywhere else since 2026-10-08) | `pip download dsf-python==3.7.0.post1`, or git `Duet3D/dsf-python@3.7.0.post1` |
 | DSF | `../DuetSoftwareFramework` (Meltingplot fork, v3.7-dev) |
 | DWC | `../DuetWebControl` (Meltingplot fork, v3.7-dev; builder in `scripts/build-plugin*.js`) |
 | RRF behaviour | Duet3D wiki `../wiki-content` first, RRF source (`Duet3D/RepRapFirmware@3.7-dev`, `Duet3D/CANlib`) second |
@@ -57,11 +58,13 @@ scripts/                    ci-local.sh, verify-package.sh, version.js
 docs/                       image.md (work order for the image build), …
 ```
 
-## Object model access (dsf-python 3.7.0b1)
+## Object model access (dsf-python 3.7.0b1 and 3.7.0.post1)
 Typed model: `get_object_model()` once, then per patch `json.loads(get_object_model_patch())`
 → `model.update_from_json(patch)`. Read with `getattr()` and snake_case names.
 `dsf/qa_patches.py` fixes what the library gets wrong; `tests/test_patches.py` runs it against
-the real library. Verified 2026-09-26 against dsf-python 3.7.0b1 and DSF v3.7-dev @ cd3ae65f:
+the real library; CI runs every Python test against both versions. Verified 2026-09-26 against dsf-python
+3.7.0b1 and DSF v3.7-dev @ cd3ae65f; 3.7.0.post1 compared 2026-12-11 (it fixes several of these itself, the
+patch then returns False; `test_all_patches_apply` lists which):
 
 | Problem | Patch |
 |---|---|
@@ -74,6 +77,8 @@ the real library. Verified 2026-09-26 against dsf-python 3.7.0b1 and DSF v3.7-de
 | `sensors.accelerometers` missing (DuetAPI moved it from `Board`, 524fdc4c), no `port`/`resolution`/`samplingRate` | collection of the library's `Accelerometer` + the three props (verified 2026-09-27) |
 | `receive_json` counts braces inside strings, decodes each 4 KiB `recv` alone (split `°` → UnicodeDecodeError), spins on EOF | string-aware `json_object_end`, incremental UTF-8 decoder, `ConnectionError` on EOF (2026-09-28) |
 | `HttpEndpointUnixSocket.close` calls `loop.stop()` from another thread: loops stay in epoll, Python joins them at exit → DSF SIGKILLs after 4 s | stop via `call_soon_threadsafe`; SIGTERM also shuts the subscription socket (2026-09-28, CHX 350: stop 126 ms) |
+| 3.7.0.post1 renamed the enum members (`PlainText` → `PLAIN_TEXT`); the old names warn (`DeprecatedWarning`, a UserWarning: stderr, an error in DSF's console), 3.7.0b1 has only those; `HttpEndpointType.WebSocket` is "webSocket" in 3.7.0b1, "WebSocket" in 3.7.0.post1 | `qa_patches.enum_member(cls, "NEW", "Old")` reads `__members__` by name; tests fail on a `DeprecatedWarning` (conftest) |
+| 3.7.0.post1 names `k_0`/`k_1`/`m_486_names` as the deserializer does; 3.7.0b1 `k0`/`k1` (alias above) | QA reads `k_0`/`k_1`, which both versions have |
 | DSF 3.7.1 sends null for `state.powerFailScript` (no M911), `job.file.fileName`, `ledStrips` items and `move.keepout[].coords` items (DuetSoftwareFramework 35d31a58f): TypeError drops the whole `get_object_model()`, QA restarts every 2-4 s | declared nullable as DuetAPI declares them now (2026-12-11; 3.7.0b1 refuses three, 3.7.0.post1 all four) |
 
 `messages[]` is read from the raw patch dict, not from the typed model (the typed collection
@@ -164,7 +169,7 @@ is overwritten index by index by every patch). DSF sends only new messages in a 
 - Filament monitor `configured` is a setpoint (event on change); `calibrated` only as appearing /
   disappearing, its values are channels (they change continuously).
 - Object model journal (Tim 2026-09-29: every change, so unforeseen problems can be investigated): DSF's patches
-  as raw text (dsf-python's `json.dumps` writes floats with `%g`, 6 digits) plus DSF snapshots every 10 min, in
+  as raw text (dsf-python 3.7.0b1 makes `json.dumps` write floats with `%g`, 6 digits; 3.7.0.post1 does not) plus DSF snapshots every 10 min, in
   `journal/<job>/` files, not the DB (the backup after each job would copy them); ≈ 5 MB per printing hour.
   DSF patch rules (ModelSubscription.cs): objects carry what changed, lists their new length with `{}`, `messages`
   only new ones; `GetObjectModel` answers `{"success":true,"result":<model>}` raw (Command.cs:106-113).
@@ -227,7 +232,7 @@ is overwritten index by index by every patch). DSF sends only new messages in a 
 ## Build, test, release
 ```bash
 npm ci && npm run lint && npm test              # vitest, real Vuetify 4, [Vue warn] = failure
-scripts/ci-local.sh python                      # pytest in .ci-local/venv with dsf-python 3.7.0b1
+scripts/ci-local.sh python                      # pytest against dsf-python 3.7.0b1 and 3.7.0.post1 (DSF_PYTHON=...)
 scripts/ci-local.sh build                       # package against Meltingplot/DuetWebControl v3.7-dev
 scripts/sideload.sh [status|remove]             # onto a CHX 350 through its HMI, no image build (docs/sideload.md)
 ```
