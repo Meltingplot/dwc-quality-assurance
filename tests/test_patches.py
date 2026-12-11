@@ -80,6 +80,43 @@ def test_null_custom_info_does_not_drop_the_patch():
     assert dict(om.job.file.custom_info) == {}
 
 
+def test_whole_model_with_the_nulls_of_dsf_371():
+    """DSF 3.7.1 sends these nulls (35d31a58f); get_object_model() reads the model with ObjectModel.from_json"""
+    om = ObjectModel.from_json(json.loads(json.dumps({
+        "state": {"powerFailScript": None, "status": "idle"},
+        "job": {"file": {"fileName": None, "numLayers": 3}},
+        "ledStrips": [None, {"board": 0, "pin": "led"}],
+        "move": {"keepout": [{"active": True, "coords": [None, {"min": 10, "max": 20}]}]},
+    })))
+    assert om.state.power_fail_script is None
+    assert om.state.status == "idle"
+    assert om.job.file.file_name is None
+    assert om.job.file.num_layers == 3
+    assert om.led_strips[0] is None
+    assert om.led_strips[1].pin == "led"
+    assert om.move.keepout[0].coords[0] is None
+    assert om.move.keepout[0].coords[1].max == 20
+
+
+def test_power_fail_script_and_file_name_can_be_cleared():
+    om = model_from({"state": {"powerFailScript": "M913 X0"}, "job": {"file": {"fileName": "0:/gcodes/a.gcode"}}})
+    om.update_from_json({"state": {"powerFailScript": None, "upTime": 7}, "job": {"file": {"fileName": None, "numLayers": 5}}})
+    assert om.state.power_fail_script is None
+    assert om.state.up_time == 7
+    assert om.job.file.file_name is None
+    assert om.job.file.num_layers == 5
+
+
+def test_null_led_strip_and_keepout_coordinates_items():
+    om = model_from({"ledStrips": [{"pin": "a"}, {"pin": "b"}], "move": {"keepout": [{"coords": [{"min": 1}, {"min": 2}]}]}})
+    om.update_from_json({"ledStrips": [None, {"pin": "c"}], "move": {"keepout": [{"coords": [{"min": 3}, None]}]}})
+    assert om.led_strips[0] is None
+    assert om.led_strips[1].pin == "c"
+    assert om.move.keepout[0].coords[0].min == 3
+    assert om.move.keepout[0].coords[1] is None
+    assert len(model_from({}).led_strips) == 0  # not shared between models
+
+
 def test_unknown_enum_value_is_kept():
     om = model_from({"sensors": {"endstops": [{"type": "somethingNew", "triggered": False}],
                                  "analog": [{"name": "x", "lastReading": 20}]},
