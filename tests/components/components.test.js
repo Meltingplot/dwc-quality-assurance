@@ -444,6 +444,28 @@ describe("ChannelChart with the object model", () => {
 		expect(api.objectModelSamples).toHaveBeenLastCalledWith(JOB.id, ["state.status"], T0, T0 + 3600_000);
 	});
 
+	it("zooms into the part dragged across the chart", async () => {
+		const { api, wrapper } = await mountChart();
+		wrapper.vm.selected = ["state.status"];
+		await flush();
+		await flush();
+		wrapper.vm.$refs.chart.chart.scales = { x: { getValueForPixel: (px) => px * 10 } };
+		const area = wrapper.find(".qa-zoom");
+		const pointer = (type, clientX) => area.element.dispatchEvent(new MouseEvent(type, { clientX, button: 0, bubbles: true }));
+		pointer("pointerdown", 200);
+		pointer("pointermove", 90);
+		await flush();
+		expect(wrapper.vm.dragStyle).toEqual({ left: "90px", width: "110px" });
+		pointer("pointerup", 90);
+		await flush();
+		expect(api.objectModelSamples).toHaveBeenLastCalledWith(JOB.id, ["state.status"], T0 + 900_000, T0 + 2000_000);
+		expect(wrapper.vm.config.options.scales.x).toMatchObject({ min: 900, max: 2000 });
+		const calls = api.objectModelSamples.mock.calls.length;
+		pointer("pointerdown", 50);
+		pointer("pointerup", 50);   // a click zooms nowhere
+		expect(api.objectModelSamples).toHaveBeenCalledTimes(calls);
+	});
+
 	it("keeps the channels when the journal cannot be read", async () => {
 		const { wrapper } = await mountChart({ objectModelSamples: vi.fn(async () => { throw new Error("timed out"); }) });
 		wrapper.vm.selected = ["heater.1.current", "state.status"];

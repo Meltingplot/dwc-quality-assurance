@@ -77,9 +77,9 @@ export interface Marker {
 
 /**
  * Line chart over job time. ``startMs`` is the zero of the x axis; ``markers`` are drawn as
- * vertical lines (events, layer changes)
+ * vertical lines (events, layer changes); ``xMin``/``xMax``: the shown part in seconds
  */
-export function timeSeriesConfig(series: Array<TimeSeries>, startMs: number, options: { markers?: Array<Marker>; yLabel?: string; y2Label?: string } = {}) {
+export function timeSeriesConfig(series: Array<TimeSeries>, startMs: number, options: { markers?: Array<Marker>; yLabel?: string; y2Label?: string; xMin?: number; xMax?: number } = {}) {
 	const hasSecondary = series.some((s) => s.secondary);
 	return {
 		type: "line" as const,
@@ -99,7 +99,7 @@ export function timeSeriesConfig(series: Array<TimeSeries>, startMs: number, opt
 			...STATIC,
 			interaction: { mode: "nearest" as const, axis: "x" as const, intersect: false },
 			scales: {
-				x: { type: "linear" as const, ...SUBTLE_GRID, ticks: { callback: (value: number | string) => formatClock(Number(value)), maxTicksLimit: 10 } },
+				x: { type: "linear" as const, ...SUBTLE_GRID, min: options.xMin, max: options.xMax, ticks: { callback: (value: number | string) => formatClock(Number(value)), maxTicksLimit: 10 } },
 				y: { type: "linear" as const, ...SUBTLE_GRID, title: { display: !!options.yLabel, text: options.yLabel ?? "" } },
 				...(hasSecondary ? { y2: { type: "linear" as const, position: "right" as const, grid: { display: false }, title: { display: !!options.y2Label, text: options.y2Label ?? "" } } } : {})
 			},
@@ -252,7 +252,7 @@ const MARKER_FONT = "10px sans-serif";
 const MARKER_LINE = 12;
 
 /**
- * Draws the ``plugins.qaMarkers.markers`` of a chart as vertical lines. A marker with ``text`` gets
+ * Draws the ``plugins.qaMarkers.markers`` of a chart as vertical lines behind its curves. A marker with ``text`` gets
  * it written at the top of its line; texts that would overlap move one row down. Lines on the same
  * pixel are one line in the colour of the last of them.
  *
@@ -262,7 +262,7 @@ const MARKER_LINE = 12;
  */
 export const markerPlugin = {
 	id: "qaMarkers",
-	afterDatasetsDraw(chart: any, _args: unknown, options: { markers?: Array<{ x: number; label: string; color?: string; text?: string }> }) {
+	beforeDatasetsDraw(chart: any, _args: unknown, options: { markers?: Array<{ x: number; label: string; color?: string; text?: string }> }) {
 		const markers: Array<{ x: number; label: string; color?: string; text?: string }> =
 			chart.config?.options?.plugins?.qaMarkers?.markers ?? options?.markers ?? [];
 		const x = chart.scales?.x;

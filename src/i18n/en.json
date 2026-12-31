@@ -78,6 +78,7 @@
 		"measured": "Measured"
 	},
 	"channels": {
+		"zoomHint": "Drag across the chart to choose a part of the job.",
 		"range": "Part of the job",
 		"wholeJob": "Whole job",
 		"recorded": "Recorded channels",

@@ -318,3 +318,17 @@ def test_samples_of_a_long_window_are_spread(journal, data_dir, monkeypatch):
     values = [v for t, v in got["paths"]["heat.heaters[0].current"] if v is not None]
     assert values[-1] == 39 and values == sorted(values) and 5 <= len(values) < 20
     assert all(v == "processing" for _, v in got["paths"]["state.status"])
+
+
+def test_samples_start_from_the_last_snapshot_with_a_model(journal, data_dir, monkeypatch):
+    """The snapshots of the last hours of job 20261223-140552 are ``{"success":true}``: status was unknown there"""
+    folder = directory(data_dir)
+    journal.job_started(JOB, T0)
+    journal.patch('{"state":{"status":"paused"}}', T0 + 1000)
+    journal.model.model = {"success": True}
+    journal.job_finished(T0 + 600_000)
+    got = qa_journal.samples(folder, ["state.status"], T0 + 700_000, T0 + 800_000)
+    assert got["paths"]["state.status"][0] == [T0 + 700_000, "paused"]
+    monkeypatch.setattr(qa_journal, "MAX_POINTS", 1)
+    got = qa_journal.samples(folder, ["state.status"])
+    assert (got["sampled"], got["downsampled"]) == (False, True)

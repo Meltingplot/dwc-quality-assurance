@@ -45,7 +45,7 @@ MISSING = object()
 
 # Value curves (``samples``): a journal member is a minute of patches or one snapshot. A window with more of them
 # than this is read as evenly spread ones, a job of 133 h has 637 MB (2026-12-31)
-SAMPLED_PATCHES = 130   # 2 h and the lead-in from the last snapshot
+SAMPLED_PATCHES = 125   # 2 h, a snapshot cuts a minute in two
 SAMPLED_SNAPSHOTS = 120
 MAX_POINTS = 20_000
 PATHS_FROM_SNAPSHOTS = 12
@@ -536,17 +536,48 @@ def _scalar(value):
     return MISSING if isinstance(value, (dict, list)) else value
 
 
+def _patched(line, keys, needles):
+    """``{path: value}`` of the wanted single values a patch line carries."""
+    touched = [path for path, texts in needles.items() if any(text in line for text in texts)]
+    if not touched:
+        return {}
+    patch = json.loads(line)["patch"]
+    values = {path: _scalar(_sub_patch(patch, keys[path])) for path in touched}
+    return {path: value for path, value in values.items() if value is not MISSING}
+
+
+def _values_at(handle, index, at_ms, keys, needles):
+    """``{path: value}`` at ``at_ms``, read backwards: the last patch that carried a value, or the last snapshot
+    with a model. Usually within the 10 min between two snapshots; exact also where those are missing."""
+    found = {}
+    open_ = dict(needles)
+    for entry in reversed([e for e in index if e["start"] <= at_ms]):
+        for line in reversed(_read_member(handle, entry)):
+            comma = line.find(",", 5)
+            if not open_ or not line.startswith('{"t":') or comma < 0 or int(line[5:comma]) > at_ms:
+                continue
+            if line.startswith('"snapshot"', comma + 1):
+                model = _model(line)
+                values = {} if model is None else {path: _scalar(get_path(model, keys[path])) for path in open_}
+                if model is not None:
+                    open_ = {}
+            else:
+                values = _patched(line, keys, open_)
+                open_ = {path: texts for path, texts in open_.items() if path not in values}
+            found.update(values)
+        if not open_:
+            break
+    return {path: value for path, value in found.items() if value is not MISSING}
+
+
 def samples(directory, wanted, start=None, end=None):
     """``{path: [[t, value], …]}``: the changes of several single values between ``start`` and ``end`` (epoch ms),
     from the value at ``start`` to the one at the end; true/false as 1/0. A long window is ``sampled``: only
     evenly spread minutes and snapshots are read. A patch carries a value as it is, not a difference, so every
-    point is right, but changes between them are missing."""
+    point is right, but changes between them are missing. ``downsampled``: more than ``MAX_POINTS`` changes of
+    a value, every n-th is given."""
     index = read_index(directory)
-    first = 0
-    for i, entry in enumerate(index):
-        if entry.get("snapshot") and start is not None and entry["start"] <= start:
-            first = i
-    window = [e for e in index[first:] if end is None or e["start"] <= end]
+    window = [e for e in index if (start is None or e["end"] > start) and (end is None or e["start"] <= end)]
     snapshots = [e for e in window if e.get("snapshot")]
     patches = [e for e in window if not e.get("snapshot")]
     sampled = len(patches) > SAMPLED_PATCHES or len(snapshots) > SAMPLED_SNAPSHOTS
@@ -554,50 +585,44 @@ def samples(directory, wanted, start=None, end=None):
     keys = {path: parse_path(path) for path in wanted}
     needles = {path: _needles(k) for path, k in keys.items() if any(isinstance(x, str) for x in k)}
     points = {path: [] for path in wanted}
-    last = {}          # path -> value
-    last_t = None
+    last_t = start
 
     def add(path, t, value):
-        value = _scalar(value)
-        if value is MISSING or (path in last and last[path] == value):
-            return
-        last[path] = value
-        if start is not None and t < start:
-            points[path] = [[start, value]]
-        else:
-            points[path].append([t, value])
+        series = points[path]
+        if value is not MISSING and not (series and series[-1][1] == value):
+            series.append([t, value])
 
     with open(os.path.join(directory, DATA_FILE), "rb") as handle:
+        if start is not None:
+            for path, value in _values_at(handle, index, start, keys, needles).items():
+                add(path, start, value)
         for entry in chosen:
             for line in _read_member(handle, entry):
                 comma = line.find(",", 5)
                 if not line.startswith('{"t":') or comma < 0:
                     continue
                 t = int(line[5:comma])
+                if start is not None and t <= start:
+                    continue
                 if end is not None and t > end:
                     break
                 last_t = t
                 if line.startswith('"snapshot"', comma + 1):
                     model = _model(line)
-                    if model is not None:
-                        for path in needles:
-                            add(path, t, get_path(model, keys[path]))
-                    continue
-                touched = [path for path, texts in needles.items() if any(text in line for text in texts)]
-                if not touched:
-                    continue
-                patch = json.loads(line)["patch"]
-                for path in touched:
-                    value = _sub_patch(patch, keys[path])
-                    if value is not MISSING:
-                        add(path, t, value)
+                    values = {} if model is None else {path: _scalar(get_path(model, keys[path])) for path in needles}
+                else:
+                    values = _patched(line, keys, needles)
+                for path, value in values.items():
+                    add(path, t, value)
+    downsampled = False
     for path, series in points.items():
+        final = series[-1][1] if series else None
         if len(series) > MAX_POINTS:
-            sampled = True
+            downsampled = True
             points[path] = series = series[::-(-len(series) // MAX_POINTS)]
-        if series and last_t is not None and series[-1][0] < last_t:
-            series.append([last_t, last[path]])   # it kept its value until here
-    return {"from": start, "to": end, "sampled": sampled, "paths": points}
+        if series and series[-1][0] < last_t:
+            series.append([last_t, final])   # it kept its value until here
+    return {"from": start, "to": end, "sampled": sampled, "downsampled": downsampled, "paths": points}
 
 
 def current_moves(directory, start=None, end=None):

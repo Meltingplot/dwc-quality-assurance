@@ -78,6 +78,7 @@
 		"measured": "Gemessen"
 	},
 	"channels": {
+		"zoomHint": "Im Diagramm ziehen, um einen Ausschnitt des Jobs zu wählen.",
 		"range": "Ausschnitt des Jobs",
 		"wholeJob": "Ganzer Job",
 		"recorded": "Aufgezeichnete Kanäle",

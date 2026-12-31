@@ -78,6 +78,7 @@ export interface ObjectModelHistory {
 export interface ObjectModelSamples {
 	/** The window is too long for every change: points of evenly spread minutes */
 	sampled: boolean;
+	downsampled: boolean;
 	paths: Record<string, Array<[number, number | string | null]>>;
 }
 
