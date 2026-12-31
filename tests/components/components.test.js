@@ -402,6 +402,58 @@ describe("ChannelChart", () => {
 	});
 });
 
+describe("ChannelChart with the object model", () => {
+	const T0 = Date.parse(JOB.startedAt);
+	const mountChart = async (overrides = {}) => {
+		const api = fakeApi({
+			objectModelPaths: vi.fn(async () => ({ paths: ["move.axes[10].homed", "move.axes[2].homed", "state.status"] })),
+			objectModelSamples: vi.fn(async (id, paths) => ({ sampled: true, paths: Object.fromEntries(paths.map((p) => [p, [[T0, "idle"], [T0 + 1000, "busy"], [T0 + 2000, null]]])) })),
+			...overrides });
+		const wrapper = mountInDwc(ChannelChart, { props: { api, jobId: JOB.id, startMs: T0, endMs: T0 + 3600_000, hasJournal: true, events: EVENTS } });
+		await flush();
+		await flush();
+		return { api, wrapper };
+	};
+
+	it("offers every value and draws the chosen ones next to the channels", async () => {
+		const { api, wrapper } = await mountChart();
+		expect(wrapper.vm.items.map((i) => i.title ?? i)).toEqual(["plugins.QualityAssurance.channels.recorded", "fm.0.lastPercentage", "heater.1.current",
+			"heater.1.load", "plugins.QualityAssurance.channels.objectModel", "move.axes[2].homed", "move.axes[10].homed", "state.status"]);
+		wrapper.vm.selected = ["heater.1.current", "state.status"];
+		await flush();
+		await flush();
+		expect(api.samples).toHaveBeenLastCalledWith(JOB.id, ["heater.1.current"], { resolution: "auto" });
+		expect(api.objectModelSamples).toHaveBeenLastCalledWith(JOB.id, ["state.status"], T0, T0 + 3600_000);
+		const { datasets } = charts[charts.length - 1].data;
+		expect(datasets.map((d) => d.label)).toEqual(["heater.1.current (°C)", "state.status: 0 = idle, 1 = busy"]);
+		expect(datasets[1].data).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 2, y: null }]);
+		expect(datasets[1].stepped).toBe("before");
+		expect(wrapper.text()).toContain("plugins.QualityAssurance.channels.sampled");
+		expectNoVueWarnings(warn);
+	});
+
+	it("loads a chosen part of the job, and the whole job again", async () => {
+		const { api, wrapper } = await mountChart();
+		wrapper.vm.selected = ["heater.1.current", "state.status"];
+		wrapper.vm.range = [600, 1200];
+		await flush();
+		expect(api.samples).toHaveBeenLastCalledWith(JOB.id, ["heater.1.current"], { resolution: "auto", from: T0 + 600_000, to: T0 + 1200_000 });
+		expect(api.objectModelSamples).toHaveBeenLastCalledWith(JOB.id, ["state.status"], T0 + 600_000, T0 + 1200_000);
+		wrapper.vm.wholeJob();
+		await flush();
+		expect(api.objectModelSamples).toHaveBeenLastCalledWith(JOB.id, ["state.status"], T0, T0 + 3600_000);
+	});
+
+	it("keeps the channels when the journal cannot be read", async () => {
+		const { wrapper } = await mountChart({ objectModelSamples: vi.fn(async () => { throw new Error("timed out"); }) });
+		wrapper.vm.selected = ["heater.1.current", "state.status"];
+		await flush();
+		await flush();
+		expect(wrapper.vm.config.data.datasets).toHaveLength(1);
+		expect(wrapper.text()).toContain("timed out");
+	});
+});
+
 describe("ChannelChart with many events", () => {
 	it("draws the worst event last, its colour wins on a shared pixel", async () => {
 		const events = ["error", "info", "warning"].map((severity, id) => ({ ...EVENTS[0], id, type: "driver_error", severity }));

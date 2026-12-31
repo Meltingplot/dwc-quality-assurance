@@ -78,6 +78,11 @@
 		"measured": "Gemessen"
 	},
 	"channels": {
+		"range": "Ausschnitt des Jobs",
+		"wholeJob": "Ganzer Job",
+		"recorded": "Aufgezeichnete Kanäle",
+		"objectModel": "Objektmodell",
+		"sampled": "Objektmodellwerte über mehr als etwa 2 h: Gelesen werden nur gleichmäßig verteilte Minuten. Einen kürzeren Ausschnitt wählen, um jede Änderung zu sehen.",
 		"pick": "Kanäle",
 		"resolution": "Auflösung",
 		"auto": "Alles Aufgezeichnete",

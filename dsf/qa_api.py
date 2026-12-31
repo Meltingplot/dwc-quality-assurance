@@ -290,6 +290,21 @@ def handle_om_history(ctx, request):
                                             _int(request, "limit", 1000, 1, 10000)))
 
 
+def handle_om_paths(ctx, request):
+    """The path of every single value of the object model during the job."""
+    return json_response({"paths": qa_journal.paths(_journal(ctx, request))})
+
+
+def handle_om_samples(ctx, request):
+    """Curves of object model values (``paths``, comma list) between ``from`` and ``to`` (epoch ms)."""
+    paths = [p for p in (query(request, "paths") or "").split(",") if p]
+    if not paths:
+        raise ApiError(400, "missing 'paths'")
+    if len(paths) > 50:
+        raise ApiError(400, "at most 50 paths per request")
+    return json_response(qa_journal.samples(_journal(ctx, request), paths, _ms(request, "from"), _ms(request, "to")))
+
+
 def handle_om_journal(ctx, request):
     """The journal as one gzip file of JSON lines (DSF streams it as application/octet-stream)."""
     return Response(200, os.path.join(_journal(ctx, request), qa_journal.DATA_FILE), "file")
@@ -623,6 +638,8 @@ ENDPOINTS = {
     ("GET", "job/export"): handle_export,
     ("GET", "job/om"): handle_om,
     ("GET", "job/om/history"): handle_om_history,
+    ("GET", "job/om/paths"): handle_om_paths,
+    ("GET", "job/om/samples"): handle_om_samples,
     ("GET", "job/om/journal"): handle_om_journal,
     ("GET", "job/timelapse"): handle_timelapse_video,
     ("GET", "job/timelapse/meta"): handle_timelapse_meta,

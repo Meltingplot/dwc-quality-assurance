@@ -78,6 +78,11 @@
 		"measured": "Measured"
 	},
 	"channels": {
+		"range": "Part of the job",
+		"wholeJob": "Whole job",
+		"recorded": "Recorded channels",
+		"objectModel": "Object model",
+		"sampled": "Object model values over more than about 2 h: only evenly spread minutes are read. Choose a shorter part of the job to see every change.",
 		"pick": "Channels",
 		"resolution": "Resolution",
 		"auto": "Everything recorded",

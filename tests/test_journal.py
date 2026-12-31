@@ -252,6 +252,11 @@ def test_api_serves_the_journal(rig, data_dir, settings, writer, journal):
     assert body["value"] == {"machine_mode": "automatic"}
     status, body = get("job/om/history", id=job_id, path="global.machine_mode")
     assert [p["value"] for p in body["points"]] == ["automatic", "default"]
+    assert "global.machine_mode" in get("job/om/paths", id=job_id)[1]["paths"]
+    status, body = get("job/om/samples", id=job_id, paths="global.machine_mode,state.status")
+    assert [v for _, v in body["paths"]["global.machine_mode"]] == ["automatic", "default"]
+    assert get("job/om/samples", id=job_id)[0] == 400
+    assert get("job/om/samples", id=job_id, paths=",".join(["a"] * 51))[0] == 400
     response = qa_api.call(ctx, qa_api.ENDPOINTS[("GET", "job/om/journal")], Req(id=job_id))
     assert response.kind == "file" and response.body.endswith(".jsonl.gz")
     assert get("job/om/history", id=job_id)[0] == 400
@@ -264,3 +269,52 @@ def test_api_serves_the_journal(rig, data_dir, settings, writer, journal):
 def test_collector_without_journal_still_works(writer, settings):
     collector = qa_collector.Collector(writer, settings)
     assert collector.journal is None
+
+
+def test_paths_and_samples(journal, data_dir, monkeypatch):
+    """Every single value can be drawn as a curve; what is read gives the same as the whole replay"""
+    folder = directory(data_dir)
+    journal.model.model["move"]["currentMove"] = {"filePosition": None}
+    journal.model.model["job"] = {"layers": [{"height": 0.2}], "file": {"thumbnails": [{"data": "x" * 500, "width": 32}]}}
+    journal.job_started(JOB, T0)
+    journal.patch('{"state":{"status":"busy"},"move":{"currentMove":{"filePosition":100},"axes":[{"homed":true},{}]}}', T0 + 1000)
+    journal.patch('{"move":{"axes":[{"machinePosition":1.25},{"machinePosition":3}]}}', T0 + 2000)
+    journal.patch('{"move":{"currentMove":null}}', T0 + 3000)
+    journal.patch('{"move":{"axes":[{"machinePosition":7}]}}', T0 + 4000)   # the second axis is gone
+    journal.job_finished(T0 + 5000)
+    listed = qa_journal.paths(folder)
+    assert {"state.status", "move.axes[1].machinePosition", "move.currentMove.filePosition", "job.file.thumbnails[0].width"} <= set(listed)
+    assert not any(p.startswith(("messages", "job.layers")) or p.endswith(".data") for p in listed)
+    journal.model.model = {}
+    wanted = ["state.status", "move.axes[0].homed", "move.axes[0].machinePosition", "move.axes[1].machinePosition",
+              "move.currentMove.filePosition", "move.axes", "no.such"]
+    got = qa_journal.samples(folder, wanted, end=T0 + 4500)
+    assert got["sampled"] is False
+    assert got["paths"] == {
+        "state.status": [[T0, "processing"], [T0 + 1000, "busy"], [T0 + 4000, "busy"]],
+        "move.axes[0].homed": [[T0, None], [T0 + 1000, 1], [T0 + 4000, 1]],
+        "move.axes[0].machinePosition": [[T0, 1.25], [T0 + 4000, 7]],
+        "move.axes[1].machinePosition": [[T0, 2], [T0 + 2000, 3], [T0 + 4000, None]],
+        "move.currentMove.filePosition": [[T0, None], [T0 + 1000, 100], [T0 + 3000, None], [T0 + 4000, None]],
+        "move.axes": [],
+        "no.such": [[T0, None], [T0 + 4000, None]]}
+    assert qa_journal.history(folder, "move.currentMove.filePosition", end=T0 + 4500)["points"][-1] == {"t": T0 + 3000, "value": None}
+    window = qa_journal.samples(folder, ["state.status", "move.axes[1].machinePosition"], T0 + 1500, T0 + 2500)["paths"]
+    assert window == {"state.status": [[T0 + 1500, "busy"], [T0 + 2000, "busy"]],
+                      "move.axes[1].machinePosition": [[T0 + 1500, 2], [T0 + 2000, 3]]}
+
+
+def test_samples_of_a_long_window_are_spread(journal, data_dir, monkeypatch):
+    monkeypatch.setattr(qa_journal, "SAMPLED_PATCHES", 5)
+    monkeypatch.setattr(qa_journal, "SAMPLED_SNAPSHOTS", 2)
+    folder = directory(data_dir)
+    journal.job_started(JOB, T0)
+    for minute in range(40):
+        journal.patch('{"heat":{"heaters":[{"current":%d}]}}' % minute, T0 + minute * 60_000 + 1000)
+        journal.model.model = {"success": True} if minute == 20 else journal.model.model   # not a model: no gap
+    journal.shutdown()
+    got = qa_journal.samples(folder, ["heat.heaters[0].current", "state.status"])
+    assert got["sampled"] is True
+    values = [v for t, v in got["paths"]["heat.heaters[0].current"] if v is not None]
+    assert values[-1] == 39 and values == sorted(values) and 5 <= len(values) < 20
+    assert all(v == "processing" for _, v in got["paths"]["state.status"])

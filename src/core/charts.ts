@@ -39,11 +39,33 @@ const SUBTLE_GRID = { grid: { color: "rgba(128,128,128,0.15)" }, border: { displ
 export interface TimeSeries {
 	label: string;
 	unit?: string;
-	/** [epoch ms, value] */
-	points: Array<[number, number]>;
+	/** [epoch ms, value]; null: a gap */
+	points: Array<[number, number | null]>;
 	/** Right-hand axis (e.g. load 0..1 next to temperatures) */
 	secondary?: boolean;
 	stepped?: boolean;
+}
+
+const TEXTS_IN_LABEL = 8;
+
+/**
+ * The curve of an object model value. Texts (``state.status``) become the steps 0, 1, 2… in the order they
+ * appear, the label says which is which. A value holds until it changes, so every curve is stepped.
+ */
+export function objectModelSeries(path: string, points: Array<[number, number | string | null]>, unit = ""): TimeSeries {
+	const texts = new Map<string, number>();
+	const values = points.map(([ts, value]): [number, number | null] => {
+		if (typeof value !== "string") {
+			return [ts, value];
+		}
+		if (!texts.has(value)) {
+			texts.set(value, texts.size);
+		}
+		return [ts, texts.get(value)!];
+	});
+	const names = [...texts].slice(0, TEXTS_IN_LABEL).map(([text, n]) => `${n} = ${text || '""'}`);
+	const label = texts.size ? `${path}: ${names.join(", ")}${texts.size > TEXTS_IN_LABEL ? ", …" : ""}` : path;
+	return { label, unit, points: values, stepped: true, secondary: texts.size > 0 };
 }
 
 export interface Marker {
