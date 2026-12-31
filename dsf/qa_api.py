@@ -160,6 +160,11 @@ def _int(request, key, default, low=None, high=None):
     return value
 
 
+def _page(request):
+    """``(limit, offset)`` of a list, limit 0 = all of it."""
+    return _int(request, "limit", 0, 0), _int(request, "offset", 0, 0)
+
+
 def _job_id(request):
     job_id = query(request, "id")
     if not job_id:
@@ -294,10 +299,10 @@ def handle_layers(ctx, request):
     load = ctx.settings.current()["heaterLoad"] if ctx.settings is not None else None
     thresholds = {"high": load["high"], "limit": load["limit"]} if load else None
     con = _con(ctx)
-    result = qa_queries.layers(con, _job_id(request), thresholds)
+    result = qa_queries.layers(con, _job_id(request), thresholds, *_page(request))
     if result is None:
         raise ApiError(404, "job not found")
-    index, state = _layer_index(ctx, qa_queries.job(con, result["jobId"]))
+    index, state = _layer_index(ctx, qa_queries.job_file(con, result["jobId"]))
     result["meta"]["gcode"] = state
     if index is not None:
         stats = {entry["layer"]: entry.get("stats") for entry in index["layers"]}
@@ -325,7 +330,7 @@ def _layer_index(ctx, job):
 
 
 def handle_events(ctx, request):
-    return _found(qa_queries.events(_con(ctx), _job_id(request), query(request, "type"), _ranges(ctx)))
+    return _found(qa_queries.events(_con(ctx), _job_id(request), query(request, "type"), _ranges(ctx), *_page(request)))
 
 
 def handle_blocks(ctx, request):

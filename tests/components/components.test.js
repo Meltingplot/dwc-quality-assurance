@@ -196,6 +196,35 @@ describe("JobDetail", () => {
 		expectNoVueWarnings(warn);
 	});
 
+	it("shows the job before its layers and events, and keeps it when one of them fails", async () => {
+		let answer;
+		const api = fakeApi({ layers: vi.fn(() => new Promise((resolve) => { answer = resolve; })), events: vi.fn(async () => { throw new Error("timed out"); }) });
+		const wrapper = mountInDwc(JobDetail, { props: { api, jobId: JOB.id } });
+		await flush();
+		await flush();
+		expect(wrapper.text()).toContain("cube.gcode");
+		expect(wrapper.text()).toContain("timed out");
+		expect(wrapper.text()).not.toContain("plugins.QualityAssurance.layers.none");
+		expect(wrapper.vm.loading).toBe(true);
+		answer(LAYERS);
+		await flush();
+		expect(wrapper.vm.loading).toBe(false);
+		expect(wrapper.vm.layers).toEqual(LAYERS);
+		expectNoVueWarnings(warn);
+	});
+
+	it("drops the answer for a job that is no longer shown", async () => {
+		let answer;
+		const api = fakeApi({ job: vi.fn((id) => id === "old" ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve(DETAIL)) });
+		const wrapper = mountInDwc(JobDetail, { props: { api, jobId: "old" } });
+		await wrapper.setProps({ jobId: JOB.id });
+		await flush();
+		answer({ ...DETAIL, id: "old" });
+		await flush();
+		expect(wrapper.vm.job.id).toBe(JOB.id);
+		expect(api.layers).toHaveBeenCalledTimes(1);
+	});
+
 	it("shows no end while the job runs", async () => {
 		const api = fakeApi({ job: vi.fn(async () => ({ ...DETAIL, endedAt: null, qaResult: "running", summary: null })) });
 		const wrapper = mountInDwc(JobDetail, { props: { api, jobId: JOB.id } });
@@ -215,6 +244,21 @@ describe("EventList", () => {
 		expect(wrapper.findAll("tbody tr")).toHaveLength(2);
 		await wrapper.findAll(".qa-type")[0].trigger("click");
 		expect(wrapper.findAll("tbody tr").length).toBe(1);
+		expectNoVueWarnings(warn);
+	});
+
+	it("shows thousands of events page by page", async () => {
+		const events = Array.from({ length: 7799 }, (_, i) => ({ ...EVENTS[i % 50 ? 1 : 0], id: i }));
+		const wrapper = mountInDwc(EventList, { props: { events, startMs: Date.parse(JOB.startedAt) } });
+		expect(wrapper.findAll("tr.qa-event")).toHaveLength(100);
+		expect(wrapper.vm.pages).toBe(78);
+		wrapper.vm.page = 78;
+		await flush();
+		expect(wrapper.findAll("tr.qa-event")).toHaveLength(99);
+		await wrapper.findAll(".qa-level")[1].trigger("click");   // hide the warnings: 156 events left
+		await flush();
+		expect(wrapper.vm.page).toBe(2);
+		expect(wrapper.findAll("tr.qa-event")).toHaveLength(56);
 		expectNoVueWarnings(warn);
 	});
 

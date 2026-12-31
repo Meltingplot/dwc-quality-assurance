@@ -33,7 +33,7 @@
 				<v-tab value="timelapse">{{ $t("plugins.QualityAssurance.job.tabTimelapse") }}</v-tab>
 				<v-tab value="spectra">{{ $t("plugins.QualityAssurance.job.tabSpectra") }}</v-tab>
 				<v-tab value="channels">{{ $t("plugins.QualityAssurance.job.tabChannels") }}</v-tab>
-				<v-tab value="events">{{ $t("plugins.QualityAssurance.job.tabEvents") }} ({{ events.length }})</v-tab>
+				<v-tab value="events">{{ $t("plugins.QualityAssurance.job.tabEvents") }} ({{ eventsLoaded ? events.length : "…" }})</v-tab>
 				<v-tab value="summary">{{ $t("plugins.QualityAssurance.job.tabSummary") }}</v-tab>
 				<v-tab value="context">{{ $t("plugins.QualityAssurance.job.tabContext") }}</v-tab>
 				<v-tab value="om">{{ $t("plugins.QualityAssurance.job.tabObjectModel") }}</v-tab>
@@ -41,7 +41,7 @@
 			<!-- gap inside the window and no swipe, see QualityAssurance.vue (a drag in the replay's 3D view flipped these tabs) -->
 			<v-window v-model="tab" :touch="false" class="pt-2">
 				<v-window-item value="layers">
-					<layer-charts :answer="layers" />
+					<layer-charts v-if="layers || !loading" :answer="layers" />
 					<div v-if="distribution.length" class="mt-4">
 						<div class="text-subtitle-2 mb-1">{{ $t("plugins.QualityAssurance.job.distribution") }}</div>
 						<chart-canvas :config="distributionConfig" :height="200" />
@@ -78,7 +78,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, type PropType } from "vue";
+import { defineComponent, markRaw, type PropType } from "vue";
 
 import type { JobDetail, LayersAnswer, QaApi, QaEvent } from "../core/api";
 import { histogramConfig } from "../core/charts";
@@ -106,6 +106,10 @@ export default defineComponent({
 			job: null as JobDetail | null,
 			layers: null as LayersAnswer | null,
 			events: [] as Array<QaEvent>,
+			eventsLoaded: false,
+			/** Counts the loads: an answer for a job no longer shown is dropped */
+			loadId: 0,
+			reloading: false,
 			tab: "layers",
 			loading: false,
 			exporting: false,
@@ -160,21 +164,47 @@ export default defineComponent({
 		fileName,
 		formatDateTime,
 		resultColor,
-		/** ``quiet`` keeps the shown job without a progress bar (reloads while it runs) */
+		/**
+		 * The job shows as soon as its own answer is there; layers and events follow, and one that fails leaves the
+		 * others. ``quiet`` keeps the shown job without a progress bar (reloads while it runs)
+		 */
 		async load(quiet = false) {
+			if (quiet && (this.loading || this.reloading)) {
+				return;  // a long job may load for longer than the 30 s between two reloads
+			}
+			const id = this.jobId;
+			const loadId = ++this.loadId;
 			this.loading = !quiet;
+			this.reloading = quiet;
 			this.error = null;
-			try {
-				const [job, layers, events] = await Promise.all([
-					this.api.job(this.jobId), this.api.layers(this.jobId), this.api.events(this.jobId)
+			if (!quiet) {
+				this.job = null;
+				this.layers = null;
+				this.events = [];
+				this.eventsLoaded = false;
+			}
+			const part = async <T>(request: Promise<T>, show: (answer: T) => void) => {
+				try {
+					const answer = await request;
+					if (loadId === this.loadId) {
+						show(answer);
+					}
+				} catch (e) {
+					if (loadId === this.loadId) {
+						this.error = e instanceof Error ? e.message : String(e);
+					}
+				}
+			};
+			await part(this.api.job(id), (job) => { this.job = job; });
+			if (loadId === this.loadId && this.job) {
+				await Promise.all([
+					part(this.api.layers(id), (layers) => { this.layers = markRaw(layers); }),
+					part(this.api.events(id), (answer) => { this.events = markRaw(answer.events); this.eventsLoaded = true; })
 				]);
-				this.job = job;
-				this.layers = layers;
-				this.events = events.events;
-			} catch (e) {
-				this.error = e instanceof Error ? e.message : String(e);
-			} finally {
+			}
+			if (loadId === this.loadId) {
 				this.loading = false;
+				this.reloading = false;
 			}
 		},
 		async download() {

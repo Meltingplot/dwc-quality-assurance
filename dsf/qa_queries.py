@@ -127,14 +127,30 @@ def job(con, job_id, ranges=None):
     return out
 
 
-def layers(con, job_id, load_thresholds=None):
-    """Layer aggregates (§5.10: the CHX analysis channels come from these)."""
+def _page(con, sql, args, limit, offset):
+    """``(rows, total)`` of ``sql``: all of them, or ``limit`` from ``offset`` on. A job of days has thousands of
+    layers and events, several MB that a slow connection does not carry in one request (2026-12-31)."""
+    if not limit:
+        rows = con.execute(sql, args).fetchall()
+        return rows, len(rows)
+    total = con.execute(f"SELECT COUNT(*) FROM ({sql})", args).fetchone()[0]
+    return con.execute(sql + " LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall(), total
+
+
+def job_file(con, job_id):
+    """The job's file and its CRC, without the event counts ``job`` works out."""
+    row = con.execute("SELECT file_name, file_crc32 FROM jobs WHERE id=?", (job_id,)).fetchone()
+    return {"file": row[0], "fileCrc32": row[1]} if row else None
+
+
+def layers(con, job_id, load_thresholds=None, limit=0, offset=0):
+    """Layer aggregates (§5.10: the CHX analysis channels come from these), all or a page of them."""
     key = job_key(con, job_id)
     if key is None:
         return None
     ctx_row = con.execute("SELECT context FROM jobs WHERE key=?", (key,)).fetchone()
     context = qa_db.loads(ctx_row[0]) or {}
-    rows = con.execute("SELECT * FROM job_layers WHERE job_key=? ORDER BY layer", (key,)).fetchall()
+    rows, total = _page(con, "SELECT * FROM job_layers WHERE job_key=? ORDER BY layer", [key], limit, offset)
     result = []
     for row in rows:
         entry = _loads(row, "filament", "flow", "temps", "fm_stats", "pwm_stats", "load_stats", "filament_path",
@@ -159,6 +175,8 @@ def layers(con, job_id, load_thresholds=None):
             "filamentDiameters": {str(e["index"]): e.get("filamentDiameter") for e in context.get("extruders", [])},
             "heaterLoad": load_thresholds or {"high": 0.8, "limit": 0.9},
         },
+        "total": total,
+        "offset": offset if limit else 0,
         "layers": result,
     }
 
@@ -171,8 +189,8 @@ def layer_span(con, job_id, layer):
     return (row[0], row[1]) if row and row[0] is not None else None
 
 
-def events(con, job_id, type_=None, ranges=None):
-    """The job's events, each with its ``severity`` (qa_severity)."""
+def events(con, job_id, type_=None, ranges=None, limit=0, offset=0):
+    """The job's events, all or a page of them, each with its ``severity`` (qa_severity)."""
     key = job_key(con, job_id)
     if key is None:
         return None
@@ -182,7 +200,7 @@ def events(con, job_id, type_=None, ranges=None):
         types = [t for t in type_.split(",") if t]
         sql += f" AND type IN ({','.join('?' * len(types))})"
         args += types
-    rows = con.execute(sql + " ORDER BY ts_ms, id", args).fetchall()
+    rows, total = _page(con, sql + " ORDER BY ts_ms, id", args, limit, offset)
     out = []
     for row in rows:
         entry = _loads(row, "positions", "offsets", "payload")
@@ -190,7 +208,7 @@ def events(con, job_id, type_=None, ranges=None):
         entry["ts"] = iso(entry["ts_ms"])
         entry["severity"] = qa_severity.level(entry, ranges)
         out.append(entry)
-    return {"jobId": job_id, "events": out}
+    return {"jobId": job_id, "total": total, "offset": offset if limit else 0, "events": out}
 
 
 def blocks(con, job_id):
