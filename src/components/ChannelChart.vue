@@ -19,11 +19,11 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, type PropType } from "vue";
+import { defineComponent, markRaw, type PropType } from "vue";
 
 import type { QaApi, QaEvent, Resolution, SamplesAnswer } from "../core/api";
 import { timeSeriesConfig, type TimeSeries } from "../core/charts";
-import { eventColor } from "../core/format";
+import { EVENT_LEVELS, eventColor } from "../core/format";
 import ChartCanvas from "./ChartCanvas.vue";
 
 function unitOf(channel: string): string {
@@ -81,6 +81,8 @@ export default defineComponent({
 			}));
 			const markers = this.events
 				.filter((e) => !["job_start", "job_end"].includes(e.type))
+				// the worst last: of the events on one pixel the chart shows the last one's colour
+				.sort((a, b) => EVENT_LEVELS.indexOf(b.severity) - EVENT_LEVELS.indexOf(a.severity))
 				.map((e) => ({ ts: e.ts_ms, label: e.type, color: this.markerColor(e) }));
 			return timeSeriesConfig(series, this.startMs, { markers });
 		}
@@ -123,7 +125,7 @@ export default defineComponent({
 			this.loading = true;
 			this.error = null;
 			try {
-				this.answer = await this.api.samples(this.jobId, this.selected, { resolution: this.resolution });
+				this.answer = markRaw(await this.api.samples(this.jobId, this.selected, { resolution: this.resolution }));
 			} catch (e) {
 				this.error = e instanceof Error ? e.message : String(e);
 			} finally {

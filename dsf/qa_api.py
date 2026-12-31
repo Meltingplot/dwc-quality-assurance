@@ -338,7 +338,7 @@ def handle_blocks(ctx, request):
 
 
 def handle_spectra(ctx, request):
-    return _found(qa_queries.spectra(_con(ctx), _job_id(request)))
+    return _found(qa_queries.spectra(_con(ctx), _job_id(request), *_page(request)))
 
 
 def handle_samples(ctx, request):

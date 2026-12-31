@@ -305,17 +305,18 @@ def layer_frame(entries, layer):
     return frames[-1] if frames else None
 
 
-def spectra(con, job_id):
+def spectra(con, job_id, limit=0, offset=0):
+    """The job's spectra, all or a page of them."""
     key = job_key(con, job_id)
     if key is None:
         return None
-    rows = con.execute("SELECT * FROM spectra WHERE job_key=? ORDER BY ts_ms", (key,)).fetchall()
+    rows, total = _page(con, "SELECT * FROM spectra WHERE job_key=? ORDER BY ts_ms, id", [key], limit, offset)
     out = []
     for row in rows:
         entry = _loads(row, "freqs", "amplitudes", "fans")
         entry.pop("job_key", None)
         out.append(entry)
-    return {"jobId": job_id, "spectra": out}
+    return {"jobId": job_id, "total": total, "offset": offset if limit else 0, "spectra": out}
 
 
 def _spectra_rows(con, where, args):

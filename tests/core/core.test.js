@@ -59,6 +59,13 @@ describe("QaApi", () => {
 		expect(new Set(ids).size).toBe(2000);
 	});
 
+	it("reads the spectra of a long job in pages", async () => {
+		const stored = Array.from({ length: 1416 }, (_, id) => ({ id }));
+		const request = vi.fn(async (method, path, params) => ({ jobId: "j1", total: 1416, spectra: stored.slice(params.offset, params.offset + params.limit) }));
+		expect(await new QaApi({ request }).spectra("j1")).toEqual({ jobId: "j1", spectra: stored });
+		expect(request).toHaveBeenCalledTimes(15);
+	});
+
 	it("takes the whole list from a daemon that knows no pages", async () => {
 		const request = vi.fn(async () => ({ jobId: "j1", meta: {}, layers: [{ layer: 1 }, { layer: 2 }] }));
 		expect((await new QaApi({ request }).layers("j1")).layers).toHaveLength(2);
@@ -185,6 +192,18 @@ describe("charts", () => {
 		const chart = { ctx, chartArea: { left: 0, right: 100, top: 0, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v * 10 } } };
 		markerPlugin.afterDatasetsDraw(chart, {}, { markers: [{ x: 5, label: "a" }, { x: 50, label: "outside" }] });
 		expect(ctx.stroke).toHaveBeenCalledTimes(1);
+	});
+
+	it("draws the markers of thousands of events once per pixel, without Chart.js' slow option proxy", () => {
+		const colors = [];
+		const ctx = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: () => colors.push(ctx.strokeStyle), setLineDash: vi.fn() };
+		const markers = Array.from({ length: 7799 }, (_, i) => ({ x: i / 78, label: "driver_error", color: i % 78 === 38 ? "red" : "orange" }));
+		const chart = { ctx, chartArea: { left: 0, right: 100, top: 0, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v } },
+			config: { options: { plugins: { qaMarkers: { markers } } } } };
+		const proxy = new Proxy({}, { get: () => { throw new Error("read through the option proxy"); } });
+		markerPlugin.afterDatasetsDraw(chart, {}, proxy);
+		expect(colors).toHaveLength(101);
+		expect(colors.slice(0, 100).every((c) => c === "red")).toBe(true);  // the last marker of a pixel gives the colour
 	});
 
 	it("writes marker texts at the top, one row down where they would overlap", () => {

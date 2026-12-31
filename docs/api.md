@@ -43,7 +43,7 @@ the background at job start (`job/toolpath` answers 202 until it is ready).
 | GET | `job/events` | `id`, `type` (comma list), `limit` (default all), `offset` | `{jobId, total, offset, events: [Event]}`; pages as for `job/layers` |
 | GET | `job/samples` | `id`, `channels` (comma list, ≤ 50), `from`, `to` (epoch ms), `resolution` (`coarse`, `fine`, `auto`) | `{jobId, from, to, resolution, downsampled, channels: {name: [[ts_ms, value]]}}` |
 | GET | `job/blocks` | `id` | `{jobId, blocks: [{id, start_ms, end_ms, triggers}]}` |
-| GET | `job/spectra` | `id` | `{jobId, spectra: [Spectrum]}`, see "Spectra" |
+| GET | `job/spectra` | `id`, `limit` (default all), `offset` | `{jobId, total, offset, spectra: [Spectrum]}`, see "Spectra"; pages as for `job/layers` |
 | GET | `job/toolpath` | `id`, `layer` | segments of the layer; 202 while the index is built; 409 when the file is gone or changed |
 | GET | `job/toolpath/stack` | `id`, `from` (layer, default the first) | the replay's 3D stack, reduced, in pieces: see "Toolpath stack"; 202 and 409 as `job/toolpath` |
 | GET | `job/toolpath/om` | `id`, `layer` | the flow RRF planned for the layer's moves, from the object model journal: see "Toolpath flow from the object model"; 202 and 409 as `job/toolpath`, 404 without a journal or a recorded layer |

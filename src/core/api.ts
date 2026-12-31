@@ -395,6 +395,8 @@ const TIMEOUT_MS = 15000;
 const PAGE_TIMEOUT_MS = 60000;
 const LAYERS_PER_PAGE = 250;
 const EVENTS_PER_PAGE = 1000;
+/** About 1 MB: the 1416 spectra of the same job are 13 MB */
+const SPECTRA_PER_PAGE = 100;
 /** A video of a long job is tens of MB */
 const VIDEO_TIMEOUT_MS = 180000;
 /** The daemon replays the journal: up to 10 min of patches for a model, the whole job for a history */
@@ -538,8 +540,13 @@ export class QaApi {
 		return this.get<Blob>("job/export", { id }, "blob");
 	}
 
-	spectra(id: string) {
-		return this.get<{ jobId: string; spectra: Array<Spectrum> }>("job/spectra", { id });
+	async spectra(id: string): Promise<{ jobId: string; spectra: Array<Spectrum> }> {
+		const spectra: Array<Spectrum> = [];
+		await this.pages<{ total?: number; spectra: Array<Spectrum> }>("job/spectra", { id }, SPECTRA_PER_PAGE, (answer) => {
+			spectra.push(...answer.spectra);
+			return answer.spectra.length;
+		});
+		return { jobId: id, spectra };
 	}
 
 	references() {
