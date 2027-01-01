@@ -532,6 +532,21 @@ def _patch_dsf_371_nullables():
     return True
 
 
+# --- Keys of the Meltingplot fork ---------------------------------------------------------------
+
+def _patch_mains_frequency():
+    """[new] ``heat.mainsFrequency`` (float?, Hz): the mains frequency by the ripple of the 24 V supply, null while RRF
+    does not follow the mains. Only the Meltingplot forks have it (RepRapFirmware#135, DuetSoftwareFramework#346
+    @ 2a0caff70, 2027-01-01), so dsf-python skips the key silently (3.7.0b1 and 3.7.0.post1, 2027-01-01)."""
+    from dsf.object_model.heat.heat import Heat
+    from dsf.object_model.utils import nullable_model_prop
+
+    if isinstance(getattr(Heat, "mains_frequency", None), property):
+        return False  # upstream has it by now
+    Heat.mains_frequency = nullable_model_prop("mains_frequency", float)
+    return True
+
+
 PATCHES = (
     ("greeting", _patch_greeting),
     ("receive_json", _patch_receive_json),
@@ -543,6 +558,7 @@ PATCHES = (
     ("missing_properties", _patch_missing_properties),
     ("sensor_accelerometers", _patch_sensor_accelerometers),
     ("dsf_371_nullables", _patch_dsf_371_nullables),
+    ("mains_frequency", _patch_mains_frequency),
     # after missing_properties, so an added property with a digit gets its alias too
     ("digit_property_names", _patch_digit_property_names),
 )

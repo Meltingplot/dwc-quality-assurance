@@ -119,6 +119,16 @@ def test_power_fail_script_and_file_name_can_be_cleared():
     assert om.job.file.num_layers == 5
 
 
+def test_mains_frequency():
+    """heat.mainsFrequency of our firmware: a number, a whole number (DSF writes 50, not 50.0) or null"""
+    om = ObjectModel.from_json({"heat": {"mainsFrequency": None, "coldExtrudeTemperature": 160}})
+    assert om.heat.mains_frequency is None
+    for value in (49.98, 50, None, 50.01):
+        om.update_from_json({"heat": {"mainsFrequency": value}})
+        assert om.heat.mains_frequency == value
+    assert ObjectModel().heat.mains_frequency is None
+
+
 def test_null_led_strip_and_keepout_coordinates_items():
     om = model_from({"ledStrips": [{"pin": "a"}, {"pin": "b"}], "move": {"keepout": [{"coords": [{"min": 1}, {"min": 2}]}]}})
     om.update_from_json({"ledStrips": [None, {"pin": "c"}], "move": {"keepout": [{"coords": [{"min": 3}, None]}]}})

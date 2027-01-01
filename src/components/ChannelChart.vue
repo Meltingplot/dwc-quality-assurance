@@ -53,6 +53,9 @@ function unitOf(channel: string): string {
 	if (channel.endsWith(".vIn") || channel.endsWith(".v12")) {
 		return "V";
 	}
+	if (channel.endsWith(".mainsFrequency")) {
+		return "Hz";
+	}
 	return "";
 }
 

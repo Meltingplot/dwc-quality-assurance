@@ -67,6 +67,7 @@ def extract(model, include_globals=True):
         state = HEATER_STATES.get(enum_value(getattr(heater, "state", None)))
         if state is not None:
             out[f"heater.{i}.state"] = float(state)
+    put("heat.mainsFrequency", getattr(heat, "mains_frequency", None))  # only our fork's DSF has it
 
     move = getattr(model, "move", None)
     for i, extruder in items(getattr(move, "extruders", None)):
