@@ -231,12 +231,18 @@ const MARKER_LINE = 12;
 
 /**
  * Draws the ``plugins.qaMarkers.markers`` of a chart as vertical lines. A marker with ``text`` gets
- * it written at the top of its line; texts that would overlap move one row down.
+ * it written at the top of its line; texts that would overlap move one row down. Lines on the same
+ * pixel are one line in the colour of the last of them.
+ *
+ * The markers are read from the raw config: ``options`` is Chart.js' resolver proxy, and copying one
+ * marker through it goes over all of them (``ownKeys``, chart.js 4 helpers.dataset.js), so the 7799
+ * events of a job of 133 h hung the browser for minutes (2026-12-31).
  */
 export const markerPlugin = {
 	id: "qaMarkers",
 	afterDatasetsDraw(chart: any, _args: unknown, options: { markers?: Array<{ x: number; label: string; color?: string; text?: string }> }) {
-		const markers = options?.markers ?? [];
+		const markers: Array<{ x: number; label: string; color?: string; text?: string }> =
+			chart.config?.options?.plugins?.qaMarkers?.markers ?? options?.markers ?? [];
 		const x = chart.scales?.x;
 		const area = chart.chartArea;
 		if (!x || !area || markers.length === 0) {
@@ -244,22 +250,26 @@ export const markerPlugin = {
 		}
 		const ctx = chart.ctx;
 		ctx.save();
+		const lines = new Map<number, { px: number; color: string }>();
 		for (const marker of markers) {
 			const px = x.getPixelForValue(marker.x);
-			if (px < area.left || px > area.right) {
-				continue;
+			if (px >= area.left && px <= area.right) {
+				lines.set(Math.round(px), { px, color: marker.color ?? "rgba(229,57,53,0.7)" });
 			}
-			ctx.strokeStyle = marker.color ?? "rgba(229,57,53,0.7)";
-			ctx.lineWidth = 1;
-			ctx.setLineDash([4, 3]);
+		}
+		ctx.lineWidth = 1;
+		ctx.setLineDash([4, 3]);
+		for (const line of lines.values()) {
+			ctx.strokeStyle = line.color;
 			ctx.beginPath();
-			ctx.moveTo(px, area.top);
-			ctx.lineTo(px, area.bottom);
+			ctx.moveTo(line.px, area.top);
+			ctx.lineTo(line.px, area.bottom);
 			ctx.stroke();
 		}
 		const texts = markers
+			.filter((m) => m.text)
 			.map((m) => ({ ...m, px: x.getPixelForValue(m.x) }))
-			.filter((m) => m.text && m.px >= area.left && m.px <= area.right)
+			.filter((m) => m.px >= area.left && m.px <= area.right)
 			.sort((a, b) => a.px - b.px);
 		if (texts.length) {
 			ctx.font = MARKER_FONT;

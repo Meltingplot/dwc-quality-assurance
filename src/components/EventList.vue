@@ -24,7 +24,7 @@
 				</tr>
 			</thead>
 			<tbody>
-				<tr v-for="event in visible" :key="event.id" class="qa-event" @click="$emit('select', event)">
+				<tr v-for="event in shown" :key="event.id" class="qa-event" @click="$emit('select', event)">
 					<td class="text-no-wrap">{{ clock(event.ts_ms) }}</td>
 					<td>{{ event.layer ?? "—" }}</td>
 					<td>
@@ -47,6 +47,9 @@
 				</tr>
 			</tbody>
 		</v-table>
+		<div v-if="pages > 1" class="d-flex justify-center mt-2">
+			<v-pagination v-model="page" :length="pages" density="compact" :total-visible="7" />
+		</div>
 	</div>
 </template>
 
@@ -56,6 +59,9 @@ import { defineComponent, type PropType } from "vue";
 import type { QaEvent } from "../core/api";
 import { EVENT_LEVELS, type EventLevel, eventColor, eventDetail, formatClock, levelColor, worstLevel } from "../core/format";
 
+/** Rows at a time: a job can have thousands of events, and a row each blocks the browser */
+const PAGE_SIZE = 100;
+
 export default defineComponent({
 	props: {
 		events: { type: Array as PropType<Array<QaEvent>>, default: () => [] },
@@ -64,7 +70,7 @@ export default defineComponent({
 	},
 	emits: ["select"],
 	data() {
-		return { hidden: [] as Array<string>, hiddenLevels: [] as Array<EventLevel>, levels: EVENT_LEVELS };
+		return { hidden: [] as Array<string>, hiddenLevels: [] as Array<EventLevel>, levels: EVENT_LEVELS, page: 1 };
 	},
 	computed: {
 		levelCounts(): Record<EventLevel, number> {
@@ -86,6 +92,18 @@ export default defineComponent({
 		},
 		visible(): Array<QaEvent> {
 			return this.events.filter((e) => !this.hidden.includes(e.type) && !this.hiddenLevels.includes(e.severity));
+		},
+		pages(): number {
+			return Math.ceil(this.visible.length / PAGE_SIZE);
+		},
+		shown(): Array<QaEvent> {
+			return this.visible.slice((this.page - 1) * PAGE_SIZE, this.page * PAGE_SIZE);
+		}
+	},
+	watch: {
+		// fewer events after a filter or for another job; a running job's new ones keep the page
+		pages(pages: number) {
+			this.page = Math.min(this.page, Math.max(1, pages));
 		}
 	},
 	methods: {

@@ -158,6 +158,27 @@ def test_layers_without_a_layer_index(ctx, rig, tmp_path):
     assert get(ctx, "job/layers", id=job_id)[1]["meta"]["gcode"] == "gone"
 
 
+def test_layers_and_events_in_pages(ctx, rig):
+    """A job of days has 10 MB of both, too much for one request on a slow connection (2026-12-31)."""
+    job_id = run_job(rig)
+    wait_for_index(rig, job_id)
+    for path, name in (("job/layers", "layers"), ("job/events", "events")):
+        full = get(ctx, path, id=job_id)[1]
+        assert (full["total"], full["offset"]) == (len(full[name]), 0)
+        assert full["total"] > 2
+        read = []
+        while len(read) < full["total"]:
+            page = get(ctx, path, id=job_id, limit="2", offset=str(len(read)))[1]
+            assert (page["total"], page["offset"]) == (full["total"], len(read))
+            assert 0 < len(page[name]) <= 2
+            read += page[name]
+        assert read == full[name]
+        assert get(ctx, path, id=job_id, limit="2", offset="9999")[1][name] == []
+    page = get(ctx, "job/events", id=job_id, type="job_end,job_start", limit="1", offset="1")[1]
+    assert page["total"] == 2 and [e["type"] for e in page["events"]] == ["job_end"]
+    assert get(ctx, "job/events", id="nope", limit="2")[0] == 404
+
+
 def test_events_and_type_filter(ctx, rig):
     job_id = run_job(rig)
     _, body = get(ctx, "job/events", id=job_id)

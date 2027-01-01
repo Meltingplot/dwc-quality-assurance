@@ -422,6 +422,13 @@ def test_api_references_latest_trends_status(rig, accel, settings, writer, data_
         rig.collector.resolve_pending_end(rig.t, force=True)
         rig.patch({}, dt_ms=60_000)
 
+    job_id = get("jobs")[1]["jobs"][0]["id"]
+    full = get("job/spectra", id=job_id)[1]
+    pages = [get("job/spectra", id=job_id, limit=2, offset=offset)[1] for offset in (0, 2)]
+    assert full["total"] == 3 and [p["total"] for p in pages] == [3, 3]
+    assert [len(p["spectra"]) for p in pages] == [2, 1]
+    assert pages[0]["spectra"] + pages[1]["spectra"] == full["spectra"]
+
     status, body = get("spectra/reference")
     x = body["references"][0]
     assert status == 200 and body["autoCount"] == 2

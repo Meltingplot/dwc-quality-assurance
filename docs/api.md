@@ -39,11 +39,11 @@ the background at job start (`job/toolpath` answers 202 until it is ready).
 | POST | `settings` | body: settings object (partial is fine, ≤ 32 KiB) | always 200: `{saved, settings, errors}`; nothing is stored when `errors` is not empty (DWC's REST connector drops the body of a 4xx answer) |
 | GET | `jobs` | `limit` (50, ≤ 1000), `offset`, `result` (`finished`/`completed`, `cancelled`, `aborted`, `running`, `unknown`), `material` | `{total, offset, jobs: [JobEntry]}` newest first |
 | GET | `job` | `id` | JobEntry + `context`, `summary`, `fileCrc32`, `startLayer`, `durationS`, `warmupS`, `pauseS`, `journal` (`{bytes, start, end, snapshots}` of the object model journal, null without one) |
-| GET | `job/layers` | `id` | `{jobId, meta, layers: [Layer]}` |
-| GET | `job/events` | `id`, `type` (comma list) | `{jobId, events: [Event]}` |
+| GET | `job/layers` | `id`, `limit` (default all), `offset` | `{jobId, meta, total, offset, layers: [Layer]}`; a job of days has several MB of layers: read it in pages |
+| GET | `job/events` | `id`, `type` (comma list), `limit` (default all), `offset` | `{jobId, total, offset, events: [Event]}`; pages as for `job/layers` |
 | GET | `job/samples` | `id`, `channels` (comma list, ≤ 50), `from`, `to` (epoch ms), `resolution` (`coarse`, `fine`, `auto`) | `{jobId, from, to, resolution, downsampled, channels: {name: [[ts_ms, value]]}}` |
 | GET | `job/blocks` | `id` | `{jobId, blocks: [{id, start_ms, end_ms, triggers}]}` |
-| GET | `job/spectra` | `id` | `{jobId, spectra: [Spectrum]}`, see "Spectra" |
+| GET | `job/spectra` | `id`, `limit` (default all), `offset` | `{jobId, total, offset, spectra: [Spectrum]}`, see "Spectra"; pages as for `job/layers` |
 | GET | `job/toolpath` | `id`, `layer` | segments of the layer; 202 while the index is built; 409 when the file is gone or changed |
 | GET | `job/toolpath/stack` | `id`, `from` (layer, default the first) | the replay's 3D stack, reduced, in pieces: see "Toolpath stack"; 202 and 409 as `job/toolpath` |
 | GET | `job/toolpath/om` | `id`, `layer` | the flow RRF planned for the layer's moves, from the object model journal: see "Toolpath flow from the object model"; 202 and 409 as `job/toolpath`, 404 without a journal or a recorded layer |

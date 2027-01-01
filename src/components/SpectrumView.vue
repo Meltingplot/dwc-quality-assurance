@@ -58,7 +58,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, type PropType } from "vue";
+import { defineComponent, markRaw, type PropType } from "vue";
 
 import type { Axis, JobDetail, QaApi, ReferenceSpectrum, Spectrum, SpectrumFan } from "../core/api";
 import { spectrumConfig, type SpectrumSeries } from "../core/charts";
@@ -198,7 +198,7 @@ export default defineComponent({
 			this.error = null;
 			try {
 				const [spectra, references] = await Promise.all([this.api.spectra(this.job.id), this.api.references()]);
-				this.spectra = spectra.spectra;
+				this.spectra = markRaw(spectra.spectra);
 				this.references = references.references;
 				this.autoCount = references.autoCount;
 				if (!this.recordings.some((r) => r.ts === this.selected)) {

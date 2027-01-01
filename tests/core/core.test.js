@@ -14,7 +14,7 @@ describe("QaApi", () => {
 			calls,
 			request: (method, path, params, responseType, body) => {
 				calls.push({ method, path, params, responseType, body });
-				return Promise.resolve({ ok: true });
+				return Promise.resolve({ ok: true, events: [] });
 			}
 		};
 	}
@@ -30,10 +30,46 @@ describe("QaApi", () => {
 		await api.exportBlob("j1");
 		expect(h.calls[0]).toMatchObject({ method: "GET", path: "machine/QualityAssurance/jobs", params: { limit: 25, offset: 0, result: "finished" } });
 		expect(h.calls[1].params).toEqual({ id: "j1", channels: "a,b", resolution: "fine", from: 5 });
-		expect(h.calls[2].params).toEqual({ id: "j1", type: "pause,resume" });
+		expect(h.calls[2].params).toEqual({ id: "j1", type: "pause,resume", limit: 1000, offset: 0 });
 		expect(h.calls[3].params).toEqual({ metric: "heater_load_mean", limit: 10 });
 		expect(h.calls[4]).toMatchObject({ method: "POST", path: "machine/QualityAssurance/settings", body: "{\"sampleIntervalS\":5}" });
 		expect(h.calls[5].responseType).toBe("blob");
+	});
+
+	it("reads the layers and events of a long job in pages", async () => {
+		const stored = { layers: Array.from({ length: 3204 }, (_, layer) => ({ layer })), events: Array.from({ length: 2000 }, (_, id) => ({ id })) };
+		const calls = [];
+		const api = new QaApi({ request: async (method, path, params, responseType, body, timeout) => {
+			const name = path.split("/").pop();
+			calls.push({ name, timeout });
+			const page = stored[name].slice(params.offset, params.offset + params.limit);
+			const total = stored[name].length;
+			if (name === "events" && params.offset === 0) {
+				stored.events.splice(500, 0, { id: 9999 });  // stored late, moves the rest on by one
+			}
+			return { jobId: "j1", meta: { gcode: "ready" }, total, [name]: page };
+		} });
+		const layers = await api.layers("j1");
+		expect(layers.layers).toEqual(stored.layers);
+		expect(layers.meta).toEqual({ gcode: "ready" });
+		expect(calls).toHaveLength(13);
+		expect(calls.every((c) => c.timeout === 60000)).toBe(true);
+		const ids = (await api.events("j1")).events.map((e) => e.id);
+		expect(ids).toHaveLength(2000);
+		expect(new Set(ids).size).toBe(2000);
+	});
+
+	it("reads the spectra of a long job in pages", async () => {
+		const stored = Array.from({ length: 1416 }, (_, id) => ({ id }));
+		const request = vi.fn(async (method, path, params) => ({ jobId: "j1", total: 1416, spectra: stored.slice(params.offset, params.offset + params.limit) }));
+		expect(await new QaApi({ request }).spectra("j1")).toEqual({ jobId: "j1", spectra: stored });
+		expect(request).toHaveBeenCalledTimes(15);
+	});
+
+	it("takes the whole list from a daemon that knows no pages", async () => {
+		const request = vi.fn(async () => ({ jobId: "j1", meta: {}, layers: [{ layer: 1 }, { layer: 2 }] }));
+		expect((await new QaApi({ request }).layers("j1")).layers).toHaveLength(2);
+		expect(request).toHaveBeenCalledTimes(1);
 	});
 
 	it("reads the status of a failed request", () => {
@@ -156,6 +192,18 @@ describe("charts", () => {
 		const chart = { ctx, chartArea: { left: 0, right: 100, top: 0, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v * 10 } } };
 		markerPlugin.afterDatasetsDraw(chart, {}, { markers: [{ x: 5, label: "a" }, { x: 50, label: "outside" }] });
 		expect(ctx.stroke).toHaveBeenCalledTimes(1);
+	});
+
+	it("draws the markers of thousands of events once per pixel, without Chart.js' slow option proxy", () => {
+		const colors = [];
+		const ctx = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: () => colors.push(ctx.strokeStyle), setLineDash: vi.fn() };
+		const markers = Array.from({ length: 7799 }, (_, i) => ({ x: i / 78, label: "driver_error", color: i % 78 === 38 ? "red" : "orange" }));
+		const chart = { ctx, chartArea: { left: 0, right: 100, top: 0, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v } },
+			config: { options: { plugins: { qaMarkers: { markers } } } } };
+		const proxy = new Proxy({}, { get: () => { throw new Error("read through the option proxy"); } });
+		markerPlugin.afterDatasetsDraw(chart, {}, proxy);
+		expect(colors).toHaveLength(101);
+		expect(colors.slice(0, 100).every((c) => c === "red")).toBe(true);  // the last marker of a pixel gives the colour
 	});
 
 	it("writes marker texts at the top, one row down where they would overlap", () => {
