@@ -50,6 +50,8 @@ the background at job start (`job/toolpath` answers 202 until it is ready).
 | GET | `job/export` | `id` | the job as one JSON file (`application/octet-stream`) |
 | GET | `job/om` | `id`, `at` (epoch ms, default the journal's end), `path` (e.g. `move.compensation`, `boards[2].drivers[0]`; default the whole model) | `{at, snapshotAt, path, value}`: the object model or the value at `path` as it was then, see "Object model journal"; 404 without a journal |
 | GET | `job/om/history` | `id`, `path`, `from`, `to` (epoch ms), `limit` (1000, ≤ 10000) | `{path, points: [{t, value}], truncated}`: the value at `from` (or at the first snapshot), then every change; `path` `messages` gives each new message |
+| GET | `job/om/paths` | `id` | `{paths: [path]}`: every single value the object model had during the job, without `messages` and `job.layers` |
+| GET | `job/om/samples` | `id`, `paths` (comma list, ≤ 50), `from`, `to` (epoch ms) | `{from, to, sampled, downsampled, paths: {path: [[t, value]]}}`: the changes of these values (true/false as 1/0, texts as they are, null for none). `sampled`: the window is too long (more than about 2 h) to read every change, the points come from evenly spread minutes and snapshots; `downsampled`: a value changed more than 20000 times, every n-th change is given |
 | GET | `job/om/journal` | `id` | the journal as one gzip file of JSON lines (`application/octet-stream`) |
 | GET | `job/timelapse/meta` | `id` | status and layer → frame index, see "Timelapse" |
 | GET | `job/timelapse` | `id` | the AV1/MP4 video (`application/octet-stream`, no Range); 404 until it is verified |

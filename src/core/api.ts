@@ -74,6 +74,14 @@ export interface ObjectModelHistory {
 	truncated: boolean;
 }
 
+/** Curves of object model values: true/false as 1/0, texts as they are */
+export interface ObjectModelSamples {
+	/** The window is too long for every change: points of evenly spread minutes */
+	sampled: boolean;
+	downsampled: boolean;
+	paths: Record<string, Array<[number, number | string | null]>>;
+}
+
 export interface Stats {
 	min: number;
 	max: number;
@@ -599,6 +607,16 @@ export class QaApi {
 			params.to = Math.round(to);
 		}
 		return this.get<ObjectModelHistory>("job/om/history", params, "json", REPLAY_TIMEOUT_MS);
+	}
+
+	/** The path of every single value of the object model during the job */
+	objectModelPaths(id: string) {
+		return this.get<{ paths: Array<string> }>("job/om/paths", { id }, "json", REPLAY_TIMEOUT_MS);
+	}
+
+	objectModelSamples(id: string, paths: Array<string>, from: number, to: number) {
+		return this.get<ObjectModelSamples>("job/om/samples", { id, paths: paths.join(","), from: Math.round(from), to: Math.round(to) },
+			"json", REPLAY_TIMEOUT_MS);
 	}
 
 	/** The journal as a Blob: one gzip file of JSON lines */

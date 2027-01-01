@@ -39,11 +39,33 @@ const SUBTLE_GRID = { grid: { color: "rgba(128,128,128,0.15)" }, border: { displ
 export interface TimeSeries {
 	label: string;
 	unit?: string;
-	/** [epoch ms, value] */
-	points: Array<[number, number]>;
+	/** [epoch ms, value]; null: a gap */
+	points: Array<[number, number | null]>;
 	/** Right-hand axis (e.g. load 0..1 next to temperatures) */
 	secondary?: boolean;
 	stepped?: boolean;
+}
+
+const TEXTS_IN_LABEL = 8;
+
+/**
+ * The curve of an object model value. Texts (``state.status``) become the steps 0, 1, 2… in the order they
+ * appear, the label says which is which. A value holds until it changes, so every curve is stepped.
+ */
+export function objectModelSeries(path: string, points: Array<[number, number | string | null]>, unit = ""): TimeSeries {
+	const texts = new Map<string, number>();
+	const values = points.map(([ts, value]): [number, number | null] => {
+		if (typeof value !== "string") {
+			return [ts, value];
+		}
+		if (!texts.has(value)) {
+			texts.set(value, texts.size);
+		}
+		return [ts, texts.get(value)!];
+	});
+	const names = [...texts].slice(0, TEXTS_IN_LABEL).map(([text, n]) => `${n} = ${text || '""'}`);
+	const label = texts.size ? `${path}: ${names.join(", ")}${texts.size > TEXTS_IN_LABEL ? ", …" : ""}` : path;
+	return { label, unit, points: values, stepped: true, secondary: texts.size > 0 };
 }
 
 export interface Marker {
@@ -55,9 +77,9 @@ export interface Marker {
 
 /**
  * Line chart over job time. ``startMs`` is the zero of the x axis; ``markers`` are drawn as
- * vertical lines (events, layer changes)
+ * vertical lines (events, layer changes); ``xMin``/``xMax``: the shown part in seconds
  */
-export function timeSeriesConfig(series: Array<TimeSeries>, startMs: number, options: { markers?: Array<Marker>; yLabel?: string; y2Label?: string } = {}) {
+export function timeSeriesConfig(series: Array<TimeSeries>, startMs: number, options: { markers?: Array<Marker>; yLabel?: string; y2Label?: string; xMin?: number; xMax?: number } = {}) {
 	const hasSecondary = series.some((s) => s.secondary);
 	return {
 		type: "line" as const,
@@ -77,7 +99,7 @@ export function timeSeriesConfig(series: Array<TimeSeries>, startMs: number, opt
 			...STATIC,
 			interaction: { mode: "nearest" as const, axis: "x" as const, intersect: false },
 			scales: {
-				x: { type: "linear" as const, ...SUBTLE_GRID, ticks: { callback: (value: number | string) => formatClock(Number(value)), maxTicksLimit: 10 } },
+				x: { type: "linear" as const, ...SUBTLE_GRID, min: options.xMin, max: options.xMax, ticks: { callback: (value: number | string) => formatClock(Number(value)), maxTicksLimit: 10 } },
 				y: { type: "linear" as const, ...SUBTLE_GRID, title: { display: !!options.yLabel, text: options.yLabel ?? "" } },
 				...(hasSecondary ? { y2: { type: "linear" as const, position: "right" as const, grid: { display: false }, title: { display: !!options.y2Label, text: options.y2Label ?? "" } } } : {})
 			},
@@ -230,7 +252,7 @@ const MARKER_FONT = "10px sans-serif";
 const MARKER_LINE = 12;
 
 /**
- * Draws the ``plugins.qaMarkers.markers`` of a chart as vertical lines. A marker with ``text`` gets
+ * Draws the ``plugins.qaMarkers.markers`` of a chart as vertical lines behind its curves. A marker with ``text`` gets
  * it written at the top of its line; texts that would overlap move one row down. Lines on the same
  * pixel are one line in the colour of the last of them.
  *
@@ -240,7 +262,7 @@ const MARKER_LINE = 12;
  */
 export const markerPlugin = {
 	id: "qaMarkers",
-	afterDatasetsDraw(chart: any, _args: unknown, options: { markers?: Array<{ x: number; label: string; color?: string; text?: string }> }) {
+	beforeDatasetsDraw(chart: any, _args: unknown, options: { markers?: Array<{ x: number; label: string; color?: string; text?: string }> }) {
 		const markers: Array<{ x: number; label: string; color?: string; text?: string }> =
 			chart.config?.options?.plugins?.qaMarkers?.markers ?? options?.markers ?? [];
 		const x = chart.scales?.x;

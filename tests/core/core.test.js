@@ -190,7 +190,7 @@ describe("charts", () => {
 	it("draws markers inside the chart area only", () => {
 		const ctx = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(), setLineDash: vi.fn() };
 		const chart = { ctx, chartArea: { left: 0, right: 100, top: 0, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v * 10 } } };
-		markerPlugin.afterDatasetsDraw(chart, {}, { markers: [{ x: 5, label: "a" }, { x: 50, label: "outside" }] });
+		markerPlugin.beforeDatasetsDraw(chart, {}, { markers: [{ x: 5, label: "a" }, { x: 50, label: "outside" }] });
 		expect(ctx.stroke).toHaveBeenCalledTimes(1);
 	});
 
@@ -201,7 +201,7 @@ describe("charts", () => {
 		const chart = { ctx, chartArea: { left: 0, right: 100, top: 0, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v } },
 			config: { options: { plugins: { qaMarkers: { markers } } } } };
 		const proxy = new Proxy({}, { get: () => { throw new Error("read through the option proxy"); } });
-		markerPlugin.afterDatasetsDraw(chart, {}, proxy);
+		markerPlugin.beforeDatasetsDraw(chart, {}, proxy);
 		expect(colors).toHaveLength(101);
 		expect(colors.slice(0, 100).every((c) => c === "red")).toBe(true);  // the last marker of a pixel gives the colour
 	});
@@ -210,7 +210,7 @@ describe("charts", () => {
 		const ctx = { save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), stroke: vi.fn(),
 			setLineDash: vi.fn(), fillText: vi.fn(), measureText: (text) => ({ width: text.length * 5 }) };
 		const chart = { ctx, chartArea: { left: 0, right: 200, top: 10, bottom: 50 }, scales: { x: { getPixelForValue: (v) => v } } };
-		markerPlugin.afterDatasetsDraw(chart, {}, { markers: [
+		markerPlugin.beforeDatasetsDraw(chart, {}, { markers: [
 			{ x: 20, label: "a", text: "fan a" }, { x: 22, label: "b", text: "fan b" }, { x: 60, label: "c", text: "fan c" },
 			{ x: 195, label: "d", text: "fan d" }, { x: 100, label: "no text" }] });
 		expect(ctx.stroke).toHaveBeenCalledTimes(5);

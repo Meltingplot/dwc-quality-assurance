@@ -43,6 +43,15 @@ _JOB_ID_RE = re.compile(r"^[0-9A-Za-z-]+$")
 _PATH_RE = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
 MISSING = object()
 
+# Value curves (``samples``): a journal member is a minute of patches or one snapshot. A window with more of them
+# than this is read as evenly spread ones, a job of 133 h has 637 MB (2026-12-31)
+SAMPLED_PATCHES = 125   # 2 h, a snapshot cuts a minute in two
+SAMPLED_SNAPSHOTS = 120
+MAX_POINTS = 20_000
+PATHS_FROM_SNAPSHOTS = 12
+PATH_TEXT_MAX = 200                       # a longer text is a file's content (thumbnails), not a state
+_PATH_KEY_RE = re.compile(r"^[^.\[\],]+$")   # what ``parse_path`` and a comma list can carry
+
 
 def job_dir(data_dir, job_id):
     if not job_id or not _JOB_ID_RE.match(job_id):
@@ -345,6 +354,8 @@ def _sub_patch(patch, keys):
     became shorter than the index."""
     node = patch
     for key in keys:
+        if node is None:
+            return None   # an object on the way became null
         if isinstance(key, int):
             if not isinstance(node, list):
                 return MISSING
@@ -463,6 +474,155 @@ def _changes(values):
         if last is MISSING or value != last:
             last = value
             yield t, value
+
+
+def _read_member(handle, entry):
+    handle.seek(entry["offset"])
+    try:
+        return zlib.decompress(handle.read(entry["length"]), 31).decode("utf-8").splitlines()
+    except (zlib.error, UnicodeDecodeError) as exc:
+        logger.warning("object model journal: bad member at %d: %s", entry["offset"], exc)
+        return []
+
+
+def _model(line):
+    """The model of a snapshot line, None when DSF's answer to another command was recorded in its place
+    (``{"success":true}``, 83 of the 825 snapshots of job 20261223-140552)."""
+    try:
+        model = json.loads(line).get("snapshot")
+    except ValueError:
+        return None
+    return model if isinstance(model, dict) and "success" not in model else None
+
+
+def _spread(items, count):
+    """At most ``count`` of ``items``, evenly spread, the first and the last among them."""
+    if len(items) <= count:
+        return list(items)
+    return [items[i * (len(items) - 1) // (count - 1)] for i in range(count)]
+
+
+def _leaves(value, path, out):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if _PATH_KEY_RE.match(key):
+                _leaves(child, f"{path}.{key}" if path else key, out)
+    elif isinstance(value, list):
+        for i, child in enumerate(value):
+            _leaves(child, f"{path}[{i}]", out)
+    elif not isinstance(value, str) or len(value) <= PATH_TEXT_MAX:
+        out.setdefault(path)
+
+
+def paths(directory):
+    """The path of every single value the model had during the job, from snapshots spread over it. Without
+    ``messages`` (``history`` gives them) and ``job.layers`` (one entry per layer, never changed afterwards)."""
+    out = {}
+    snapshots = [e for e in read_index(directory) if e.get("snapshot")]
+    with open(os.path.join(directory, DATA_FILE), "rb") as handle:
+        for entry in _spread(snapshots, PATHS_FROM_SNAPSHOTS):
+            for line in _read_member(handle, entry)[:1]:
+                model = _model(line) or {}
+                model.pop("messages", None)
+                if isinstance(model.get("job"), dict):
+                    model["job"].pop("layers", None)
+                _leaves(model, "", out)
+    return list(out)
+
+
+def _scalar(value):
+    if isinstance(value, bool):
+        return int(value)
+    return MISSING if isinstance(value, (dict, list)) else value
+
+
+def _patched(line, keys, needles):
+    """``{path: value}`` of the wanted single values a patch line carries."""
+    touched = [path for path, texts in needles.items() if any(text in line for text in texts)]
+    if not touched:
+        return {}
+    patch = json.loads(line)["patch"]
+    values = {path: _scalar(_sub_patch(patch, keys[path])) for path in touched}
+    return {path: value for path, value in values.items() if value is not MISSING}
+
+
+def _values_at(handle, index, at_ms, keys, needles):
+    """``{path: value}`` at ``at_ms``, read backwards: the last patch that carried a value, or the last snapshot
+    with a model. Usually within the 10 min between two snapshots; exact also where those are missing."""
+    found = {}
+    open_ = dict(needles)
+    for entry in reversed([e for e in index if e["start"] <= at_ms]):
+        for line in reversed(_read_member(handle, entry)):
+            comma = line.find(",", 5)
+            if not open_ or not line.startswith('{"t":') or comma < 0 or int(line[5:comma]) > at_ms:
+                continue
+            if line.startswith('"snapshot"', comma + 1):
+                model = _model(line)
+                values = {} if model is None else {path: _scalar(get_path(model, keys[path])) for path in open_}
+                if model is not None:
+                    open_ = {}
+            else:
+                values = _patched(line, keys, open_)
+                open_ = {path: texts for path, texts in open_.items() if path not in values}
+            found.update(values)
+        if not open_:
+            break
+    return {path: value for path, value in found.items() if value is not MISSING}
+
+
+def samples(directory, wanted, start=None, end=None):
+    """``{path: [[t, value], …]}``: the changes of several single values between ``start`` and ``end`` (epoch ms),
+    from the value at ``start`` to the one at the end; true/false as 1/0. A long window is ``sampled``: only
+    evenly spread minutes and snapshots are read. A patch carries a value as it is, not a difference, so every
+    point is right, but changes between them are missing. ``downsampled``: more than ``MAX_POINTS`` changes of
+    a value, every n-th is given."""
+    index = read_index(directory)
+    window = [e for e in index if (start is None or e["end"] > start) and (end is None or e["start"] <= end)]
+    snapshots = [e for e in window if e.get("snapshot")]
+    patches = [e for e in window if not e.get("snapshot")]
+    sampled = len(patches) > SAMPLED_PATCHES or len(snapshots) > SAMPLED_SNAPSHOTS
+    chosen = sorted(_spread(snapshots, SAMPLED_SNAPSHOTS) + _spread(patches, SAMPLED_PATCHES), key=lambda e: e["offset"])
+    keys = {path: parse_path(path) for path in wanted}
+    needles = {path: _needles(k) for path, k in keys.items() if any(isinstance(x, str) for x in k)}
+    points = {path: [] for path in wanted}
+    last_t = start
+
+    def add(path, t, value):
+        series = points[path]
+        if value is not MISSING and not (series and series[-1][1] == value):
+            series.append([t, value])
+
+    with open(os.path.join(directory, DATA_FILE), "rb") as handle:
+        if start is not None:
+            for path, value in _values_at(handle, index, start, keys, needles).items():
+                add(path, start, value)
+        for entry in chosen:
+            for line in _read_member(handle, entry):
+                comma = line.find(",", 5)
+                if not line.startswith('{"t":') or comma < 0:
+                    continue
+                t = int(line[5:comma])
+                if start is not None and t <= start:
+                    continue
+                if end is not None and t > end:
+                    break
+                last_t = t
+                if line.startswith('"snapshot"', comma + 1):
+                    model = _model(line)
+                    values = {} if model is None else {path: _scalar(get_path(model, keys[path])) for path in needles}
+                else:
+                    values = _patched(line, keys, needles)
+                for path, value in values.items():
+                    add(path, t, value)
+    downsampled = False
+    for path, series in points.items():
+        final = series[-1][1] if series else None
+        if len(series) > MAX_POINTS:
+            downsampled = True
+            points[path] = series = series[::-(-len(series) // MAX_POINTS)]
+        if series and series[-1][0] < last_t:
+            series.append([last_t, final])   # it kept its value until here
+    return {"from": start, "to": end, "sampled": sampled, "downsampled": downsampled, "paths": points}
 
 
 def current_moves(directory, start=None, end=None):

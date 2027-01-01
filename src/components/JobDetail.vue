@@ -57,8 +57,8 @@
 					<spectrum-view v-if="tab === 'spectra'" :api="api" :job="job" :reload-key="reloadKey" />
 				</v-window-item>
 				<v-window-item value="channels">
-					<channel-chart v-if="tab === 'channels'" :api="api" :job-id="job.id" :start-ms="startMs" :events="events"
-						:raw-pruned="job.rawPruned" :default-channels="defaultChannels" :reload-key="reloadKey" />
+					<channel-chart v-if="tab === 'channels'" :api="api" :job-id="job.id" :start-ms="startMs" :end-ms="job.endedAt ? new Date(job.endedAt).getTime() : null"
+						:has-journal="!!job.journal" :events="events" :raw-pruned="job.rawPruned" :default-channels="defaultChannels" :reload-key="reloadKey" />
 				</v-window-item>
 				<v-window-item value="events">
 					<event-list :events="events" :start-ms="startMs" />
