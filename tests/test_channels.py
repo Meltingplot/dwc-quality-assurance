@@ -42,6 +42,16 @@ def test_extract_reads_every_channel():
     assert "board.1.v12" not in ch
 
 
+def test_mains_frequency():
+    """The firmware reports it while it follows the mains, null otherwise; older firmware does not know it"""
+    model = make_model()
+    assert "heat.mainsFrequency" not in qa_channels.extract(model)
+    model.update_from_json({"heat": {"mainsFrequency": 49.98}})
+    assert qa_channels.extract(model)["heat.mainsFrequency"] == pytest.approx(49.98)
+    model.update_from_json({"heat": {"mainsFrequency": None}})
+    assert "heat.mainsFrequency" not in qa_channels.extract(model)
+
+
 def test_no_tacho_no_rpm_channel():
     assert "fan.0.rpm" not in qa_channels.extract(make_model())
 

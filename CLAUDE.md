@@ -80,6 +80,7 @@ patch then returns False; `test_all_patches_apply` lists which):
 | 3.7.0.post1 renamed the enum members (`PlainText` → `PLAIN_TEXT`); the old names warn (`DeprecatedWarning`, a UserWarning: stderr, an error in DSF's console), 3.7.0b1 has only those; `HttpEndpointType.WebSocket` is "webSocket" in 3.7.0b1, "WebSocket" in 3.7.0.post1 | `qa_patches.enum_member(cls, "NEW", "Old")` reads `__members__` by name; tests fail on a `DeprecatedWarning` (conftest) |
 | 3.7.0.post1 names `k_0`/`k_1`/`m_486_names` as the deserializer does; 3.7.0b1 `k0`/`k1` (alias above) | QA reads `k_0`/`k_1`, which both versions have |
 | DSF 3.7.1 sends null for `state.powerFailScript` (no M911), `job.file.fileName`, `ledStrips` items and `move.keepout[].coords` items (DuetSoftwareFramework 35d31a58f): TypeError drops the whole `get_object_model()`, QA restarts every 2-4 s | declared nullable as DuetAPI declares them now (2026-12-11; 3.7.0b1 refuses three, 3.7.0.post1 all four) |
+| `heat.mainsFrequency` of the Meltingplot forks (RepRapFirmware#135, DuetSoftwareFramework#346) is unknown to dsf-python and skipped | added as nullable float (2027-01-01) |
 
 `messages[]` is read from the raw patch dict, not from the typed model (the typed collection
 is overwritten index by index by every patch). DSF sends only new messages in a patch
